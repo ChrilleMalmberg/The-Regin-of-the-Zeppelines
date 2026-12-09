@@ -5,10 +5,10 @@ import { Game, W, H } from "../game/engine";
 export const Route = createFileRoute("/")({
   head: () => ({
     meta: [
-      { title: "Starlance — Retro Shoot 'em Up" },
-      { name: "description", content: "A retro side-scrolling arcade shoot 'em up." },
-      { property: "og:title", content: "Starlance — Retro Shoot 'em Up" },
-      { property: "og:description", content: "A retro side-scrolling arcade shoot 'em up." },
+      { title: "The Reign of the Zeppelines" },
+      { name: "description", content: "A 16-bit style side-scrolling arcade shoot 'em up." },
+      { property: "og:title", content: "The Reign of the Zeppelines" },
+      { property: "og:description", content: "A 16-bit style side-scrolling arcade shoot 'em up." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],

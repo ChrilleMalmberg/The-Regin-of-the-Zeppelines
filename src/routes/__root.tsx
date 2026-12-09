@@ -81,10 +81,10 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
-      { title: "Starlance" },
+      { title: "The Reign of the Zeppelines" },
       { name: "description", content: "Retro arcade shoot em up" },
       { name: "author", content: "Lovable" },
-      { property: "og:title", content: "Starlance" },
+      { property: "og:title", content: "The Reign of the Zeppelines" },
       { property: "og:description", content: "Retro arcade shoot em up" },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },

@@ -64,7 +64,7 @@ const server = http.createServer(async (req, res) => {
 });
 
 function createWindow() {
-  const win = new BrowserWindow({ width: 1280, height: 760, backgroundColor: "#000000", autoHideMenuBar: true, title: "Starlance", webPreferences: { contextIsolation: true, nodeIntegration: false } });
+  const win = new BrowserWindow({ width: 1280, height: 760, backgroundColor: "#000000", autoHideMenuBar: true, title: "The Reign of the Zeppelines", webPreferences: { contextIsolation: true, nodeIntegration: false } });
   win.webContents.on("before-input-event", (_e, input) => {
     if (input.type === "keyDown" && input.key === "F11") win.setFullScreen(!win.isFullScreen());
   });

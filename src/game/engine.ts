@@ -1,4 +1,4 @@
-// Starlance: 16-bit style side-scrolling shoot 'em up (canvas 2D + WebAudio FM synth).
+// The Reign of the Zeppelines: 16-bit style side-scrolling shoot 'em up (canvas 2D + WebAudio FM synth).
 export const W = 480;
 export const H = 270;
 
@@ -134,6 +134,38 @@ export class Game {
     if (k === "power" && this.state === "play") this.activatePower();
     this.input.add(k);
   };
+  padPrev = new Set<string>();
+  padHeld = new Set<string>();
+  pollPad() {
+    const pads = typeof navigator.getGamepads === "function" ? navigator.getGamepads() : [];
+    const now = new Set<string>();
+    for (const gp of pads) {
+      if (!gp) continue;
+      const b = (i: number) => gp.buttons[i]?.pressed ?? false;
+      const ax = gp.axes[0] ?? 0, ay = gp.axes[1] ?? 0, dz = 0.35;
+      if (b(12) || ay < -dz) now.add("up");
+      if (b(13) || ay > dz) now.add("down");
+      if (b(14) || ax < -dz) now.add("left");
+      if (b(15) || ax > dz) now.add("right");
+      if (b(0) || b(2) || b(7)) now.add("fire");
+      if (b(1) || b(3) || b(5) || b(4)) now.add("power");
+      if (b(9)) now.add("start");
+      if (b(8)) now.add("mute");
+    }
+    const pressed = (k: string) => now.has(k) && !this.padPrev.has(k);
+    if (now.size) this.au.ensure();
+    if (pressed("mute")) this.au.toggleMute();
+    if (pressed("start") || pressed("fire")) {
+      if (this.state === "title" || this.state === "over" || this.state === "win") { this.reset(); this.padPrev = now; return; }
+    }
+    if (pressed("start") && (this.state === "play" || this.state === "pause")) this.state = this.state === "play" ? "pause" : "play";
+    if (pressed("power") && this.state === "play") this.activatePower();
+    for (const k of ["up", "down", "left", "right", "fire"]) {
+      if (now.has(k)) { this.input.add(k); this.padHeld.add(k); }
+      else if (this.padHeld.has(k)) { this.input.delete(k); this.padHeld.delete(k); }
+    }
+    this.padPrev = now;
+  }
   ku = (e: KeyboardEvent) => { const k = KEYS[e.code]; if (k) this.input.delete(k); };
 
   reset() {
@@ -153,6 +185,7 @@ export class Game {
     let dt = (now - this.last) / 16.667; this.last = now;
     if (dt > 3) dt = 3;
     this.au.tick();
+    this.pollPad();
     if (this.state === "intro") { this.introT -= dt; this.time += dt; this.scroll += 1.2 * dt; this.updateStars(dt); if (this.introT <= 0) this.state = "play"; }
     else if (this.state === "play") this.update(dt);
     else if (this.state !== "pause") { this.time += dt * 0.5; this.scroll += 0.6 * dt; this.updateStars(dt * 0.5); }
@@ -651,12 +684,12 @@ export class Game {
     const blink = Math.floor(performance.now() / 500) % 2 === 0;
     if (this.state === "title") {
       c.fillStyle = "rgba(0,0,0,0.35)"; c.fillRect(0, 60, W, 70);
-      this.text(c, "STARLANCE", W / 2 + 2, 102, 30, "#802000", "center");
-      this.text(c, "STARLANCE", W / 2, 100, 30, "#ffb347", "center");
-      this.text(c, "~ WINGS OF STEEL ~", W / 2, 120, 8, "#c8d0e8", "center");
+      this.text(c, "THE REIGN OF THE", W / 2, 80, 12, "#c8d0e8", "center");
+      this.text(c, "ZEPPELINES", W / 2 + 2, 112, 26, "#802000", "center");
+      this.text(c, "ZEPPELINES", W / 2, 110, 26, "#ffb347", "center");
       if (blink) this.text(c, "PRESS START", W / 2, 158, 10, "#ffe66d", "center");
-      this.text(c, "MOVE ARROWS/WASD  FIRE SPACE/Z (HOLD=CHARGE)", W / 2, 192, 6, "#c8d0e8", "center");
-      this.text(c, "POWER-UP X/SHIFT  PAUSE P  MUTE M  FULLSCREEN F11", W / 2, 206, 6, "#c8d0e8", "center");
+      this.text(c, "MOVE ARROWS/WASD/PAD  FIRE SPACE/Z/A (HOLD=CHARGE)", W / 2, 192, 6, "#c8d0e8", "center");
+      this.text(c, "POWER-UP X/SHIFT/B  PAUSE P/START  MUTE M  FULLSCREEN F11", W / 2, 206, 6, "#c8d0e8", "center");
       this.text(c, "COLLECT ORANGE CAPSULES TO MOVE THE POWER BAR", W / 2, 222, 6, "#ff9d3d", "center");
       this.text(c, `HI ${String(this.hi).padStart(8, "0")}`, W / 2, 250, 8, "#fff", "center");
       return;
@@ -681,7 +714,7 @@ export class Game {
     if (this.state === "pause") this.text(c, "PAUSE", W / 2, H / 2, 16, "#fff", "center");
     if (this.state === "over") {
       this.text(c, "GAME OVER", W / 2, H / 2 - 10, 20, "#ff4d6d", "center");
-      if (blink) this.text(c, "PRESS START TO CONTINUE", W / 2, H / 2 + 20, 8, "#ffe66d", "center");
+      if (blink) this.text(c, "PRESS START TO RETRY", W / 2, H / 2 + 20, 8, "#ffe66d", "center");
     }
     if (this.state === "win") {
       c.fillStyle = "rgba(0,0,0,0.5)"; c.fillRect(0, H / 2 - 40, W, 80);

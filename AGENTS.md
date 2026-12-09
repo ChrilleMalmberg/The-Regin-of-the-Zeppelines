@@ -28,3 +28,7 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+## Desktop build
+- Windows desktop build lives in electron/ (main.cjs serves dist over 127.0.0.1); package with @electron/packager, not electron-builder (7zip fails in sandbox).
+- Game engine is plain canvas in src/game/engine.ts at a fixed 480x270 internal resolution; no game libraries, keeps the bundle offline-capable.

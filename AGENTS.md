@@ -31,4 +31,4 @@ use the editor.
 
 ## Desktop build
 - Windows desktop build lives in electron/ (main.cjs serves dist over 127.0.0.1); package with @electron/packager, not electron-builder (7zip fails in sandbox).
-- Game engine is plain canvas in src/game/engine.ts at a fixed 480x270 internal resolution; no game libraries, keeps the bundle offline-capable.
+- Game engine is plain canvas + WebAudio FM synth in src/game/engine.ts at a fixed 480x270 internal resolution; no game libraries, and the pixel font is bundled in public/fonts so the desktop build works offline.

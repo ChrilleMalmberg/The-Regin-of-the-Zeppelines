@@ -22,6 +22,7 @@ function Index() {
     if (!ref.current) return;
     const g = new Game(ref.current);
     g.start();
+    (window as unknown as { __game?: Game }).__game = g;
     return () => g.stop();
   }, []);
   return (

@@ -1,5 +1,4 @@
-# Mega Drive audio remake
-- [x] Decode the supplied Sega PCM drums and reference its FM patches.
-- [x] Compose original heavy-metal stage, title and boss arrangements.
-- [x] Replace gunfire, impacts, explosions and upgrade effects.
-- [x] Verify audio in gameplay, run tests and provide a listening preview.
+# Heavier weapon audio
+- [x] Check Steel Empire references without copying its sounds.
+- [x] Strengthen gunfire and boss impacts while leaving music unchanged.
+- [x] Test effects and verify actual boss hits in gameplay.

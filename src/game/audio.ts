@@ -1,5 +1,5 @@
 import { type ShipId } from "./config";
-import { impactProfile } from "./visuals";
+import { GUN_SOUNDS, hitSound, renderImpact, type ImpactSound } from "./audio-effects";
 import { decodeSegaPCM, renderFM, SCORES, scoreStep, type Instrument } from "./audio-score";
 import { SEGA_PCM } from "./sega-pcm";
 
@@ -16,6 +16,7 @@ export class GameAudio {
   private noiseBuf: AudioBuffer | null = null;
   private drums = new Map<Drum, AudioBuffer>();
   private tones = new Map<string, AudioBuffer>();
+  private impacts = new Map<string, AudioBuffer>();
   private musicSources = new Set<AudioBufferSourceNode>();
   muted = false;
   music = -1;
@@ -106,19 +107,24 @@ export class GameAudio {
   }
   gun(id: ShipId, heavy: boolean) {
     const t = this.ctx?.currentTime ?? 0;
-    // Crisp PSG-like crack + FM cartridge body; different weight for each nation.
-    if (id === "uk") { this.burst(0.042, 0.18, 4800, "highpass", t); this.fm(620, 0.055, 2, 5, 0.19, t, -430); }
-    else if (id === "us") { this.burst(0.065, 0.22, 3300, "bandpass", t); this.fm(310, 0.09, 1.5, 7, 0.23, t, -230); }
-    else { this.burst(0.15, 0.32, 1500, "lowpass", t); this.fm(155, 0.16, 0.5, 9, 0.28, t, -110); this.fm(720, 0.045, 2.5, 3, 0.08, t); }
-    if (heavy) this.fm(1100, 0.11, 2, 8, 0.12, t, -800);
+    const p = GUN_SOUNDS[id];
+    this.impact(`gun:${id}:${heavy}`, heavy ? { ...p, body: p.body * 1.15, metal: p.metal + 0.15 } : p, t);
+  }
+  private impact(key: string, profile: ImpactSound, time: number) {
+    const c = this.ctx; if (!c) return;
+    let buffer = this.impacts.get(key);
+    if (!buffer) {
+      const samples = renderImpact(profile);
+      buffer = c.createBuffer(1, samples.length, 22050); buffer.getChannelData(0).set(samples);
+      this.impacts.set(key, buffer);
+    }
+    this.playBuffer(buffer, time, profile.gain, 0, false);
   }
   hit(boss = false, heavy = false) {
     const t = this.ctx?.currentTime ?? 0;
     if (t - this.lastHit < (boss ? 0.055 : 0.085)) return;
-    this.lastHit = t; const p = impactProfile(boss, heavy);
-    this.burst(p.duration, boss ? 0.3 : 0.14, boss ? 1900 : 4200, "bandpass", t, 2);
-    this.fm(p.pitch, p.duration, boss ? 2.73 : 1.41, boss ? 9 : 4, boss ? 0.25 : 0.13, t, -p.pitch * 0.65);
-    if (boss) { this.fm(1220, 0.12, 1.47, 4, 0.1, t, -740); this.burst(0.04, 0.17, 7000, "highpass", t); }
+    this.lastHit = t;
+    this.impact(`hit:${boss}:${heavy}`, hitSound(boss, heavy), t);
   }
   boom(big: boolean) {
     const t = this.ctx?.currentTime ?? 0;
@@ -155,5 +161,5 @@ export class GameAudio {
       this.step++; this.nextT += dt;
     }
   }
-  dispose() { this.stopSong(); const c = this.ctx; this.ctx = null; this.tones.clear(); this.drums.clear(); if (c) void c.close(); }
+  dispose() { this.stopSong(); const c = this.ctx; this.ctx = null; this.tones.clear(); this.impacts.clear(); this.drums.clear(); if (c) void c.close(); }
 }

@@ -1,6 +1,3 @@
-# v1.7 Warsaw finale update
-- [x] Raise the German pilot's pitch and add two more evil laughs plus German yes/score/death/kill shouts.
-- [x] Add six random battle shouts and swear words each for the British and American pilots.
-- [x] Add the final stage, Warszawa Rescue, with its own boss, special attack and fast dark music.
-- [x] Add stage select to the main menu.
-- [x] Verify in the browser and package the offline Windows v1.7 download.
+# Roadmap
+- v1.8 done: softer movement, aircraft opening intro, instrumental title march, Restart Game in pause menu.
+- Open: remake stage music (waiting on the user); Windows v1.8 download not rebuilt yet.

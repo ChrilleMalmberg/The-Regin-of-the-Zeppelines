@@ -29,13 +29,16 @@ const KEYS: Record<string, string> = {
 };
 
 const hash = (n: number) => { const s = Math.sin(n * 127.1) * 43758.5453; return s - Math.floor(s); };
+const OPENING_LEN = 780;
+const MOVE_EASE = 0.42;
+
 export class Game {
   ctx: CanvasRenderingContext2D;
   input = new Set<string>();
   au = new GameAudio();
-  state: "title" | "stages" | "select" | "diff" | "intro" | "play" | "pause" | "over" | "win" | "settings" = "title";
+  state: "opening" | "title" | "stages" | "select" | "diff" | "intro" | "play" | "pause" | "over" | "win" | "settings" = "opening";
   settingsReturn: "title" | "pause" = "title";
-  settingsSel = 0; titleSel = 0; stageSel = 0; startStage = 0;
+  settingsSel = 0; titleSel = 0; pauseSel = 0; openT = 0; vel = { x: 0, y: 0 }; stageSel = 0; startStage = 0;
   secondary = SECONDARY_AMMO; miniDone = false; miniOn = false; stageClearing = false;
   obstacles: Obstacle[] = []; obstacleAt = 550; kills = 0; killTime = -999;
   shipSel = 0; diffSel = 1;
@@ -76,6 +79,13 @@ export class Game {
   press(k: string) {
     if (k === "mute") { this.au.toggleMute(); return; }
     const s = this.state;
+    if (s === "opening") { this.state = "title"; this.au.ensure(); this.au.playSong(4); return; }
+    if (s === "pause" && (k === "up" || k === "down")) { this.pauseSel = (this.pauseSel + (k === "down" ? 1 : 2)) % 3; this.au.menu(); return; }
+    if (s === "pause" && (k === "fire" || k === "power" || k === "start")) {
+      if (this.pauseSel === 1) { this.settingsReturn = "pause"; this.state = "settings"; return; }
+      if (this.pauseSel === 2) { this.pauseSel = 0; this.reset(); return; }
+      this.state = "play"; return;
+    }
     if (k === "settings" && (s === "title" || s === "play" || s === "pause")) {
       this.settingsReturn = s === "title" ? "title" : "pause"; this.state = "settings"; this.input.clear(); return;
     }
@@ -98,7 +108,6 @@ export class Game {
       return;
     }
     if (s === "title" && this.titleSel === 2 && (k === "start" || k === "fire")) { this.settingsReturn = "title"; this.state = "settings"; this.au.ensure(); this.au.playSong(4); return; }
-    if (s === "pause" && (k === "fire" || k === "power")) { this.settingsReturn = "pause"; this.state = "settings"; return; }
     if (s === "title") { if (k === "start" || k === "fire") { this.startStage = 0; this.state = "select"; this.au.menu(); this.au.playSong(4); } return; }
     if (s === "select") {
       if (k === "left" || k === "up") { this.shipSel = (this.shipSel + 2) % 3; this.au.setShip((SHIPS[this.shipSel] ?? UK).id); this.au.menu(); }
@@ -115,7 +124,7 @@ export class Game {
       return;
     }
     if (s === "over" || s === "win") { if (k === "start" || k === "fire") { this.state = "title"; this.au.playSong(4); } return; }
-    if ((k === "pause" || k === "start") && (s === "play" || s === "pause")) { this.state = s === "play" ? "pause" : "play"; return; }
+    if ((k === "pause" || k === "start") && (s === "play" || s === "pause")) { this.state = s === "play" ? "pause" : "play"; this.pauseSel = 0; return; }
     if (s !== "play") return;
     if (k === "power") this.activatePower();
     if (k === "special") this.activateSpecial();
@@ -161,7 +170,7 @@ export class Game {
   beginStage() {
     this.state = "intro"; this.introT = 170;
     this.blasts = []; this.bullets = []; this.enemies = []; this.parts = []; this.caps = []; this.trail = [];
-    this.player = { x: 70, y: H / 2, inv: 120, alive: true, respawn: 0 };
+    this.player = { x: 70, y: H / 2, inv: 120, alive: true, respawn: 0 }; this.vel = { x: 0, y: 0 };
     this.hp = this.ship.hp; this.special = this.ship.charges; this.specialT = 0; this.nukeT = 0;
     this.secondary = SECONDARY_AMMO; this.miniDone = false; this.miniOn = false; this.stageClearing = false; this.obstacles = []; this.obstacleAt = 550;
     this.scroll = 0; this.spawnT = 60; this.bossOn = false; this.input.clear();
@@ -173,7 +182,8 @@ export class Game {
     if (dt > 3) dt = 3;
     this.au.tick(this.state === "pause" || (this.state === "settings" && this.settingsReturn === "pause"), this.bossOn || this.miniOn);
     this.pollPad();
-    if (this.state === "intro") { this.introT -= dt; this.time += dt; this.scroll += 1.1 * dt; if (this.introT <= 0) this.state = "play"; }
+    if (this.state === "opening") { this.openT += dt; this.time += dt; if (this.openT >= OPENING_LEN) { this.state = "title"; this.au.playSong(4); } }
+    else if (this.state === "intro") { this.introT -= dt; this.time += dt; this.scroll += 1.1 * dt; if (this.introT <= 0) this.state = "play"; }
     else if (this.state === "play") this.update(dt);
     else if (this.state !== "pause" && this.state !== "settings") { this.time += dt * 0.5; this.scroll += 0.6 * dt; }
     this.draw();
@@ -195,9 +205,14 @@ export class Game {
     }
 
     if (p.alive) {
-      const sp = (this.ship.speed + this.speed * 0.45) * dt;
-      if (inp.has("up")) p.y -= sp; if (inp.has("down")) p.y += sp;
-      if (inp.has("left")) p.x -= sp; if (inp.has("right")) p.x += sp;
+      // a touch of inertia: velocity eases toward the stick so the craft feels slightly softer
+      const sp = this.ship.speed + this.speed * 0.45;
+      const tx = (inp.has("right") ? sp : 0) - (inp.has("left") ? sp : 0);
+      const ty = (inp.has("down") ? sp : 0) - (inp.has("up") ? sp : 0);
+      const ease = 1 - Math.pow(1 - MOVE_EASE, dt);
+      this.vel.x += (tx - this.vel.x) * ease; this.vel.y += (ty - this.vel.y) * ease;
+      if (Math.abs(this.vel.x) < 0.02) this.vel.x = 0; if (Math.abs(this.vel.y) < 0.02) this.vel.y = 0;
+      p.x += this.vel.x * dt; p.y += this.vel.y * dt;
       // screen edges just stop the craft, they never hurt it
       p.x = Math.max(16, Math.min(W - 22, p.x));
       p.y = Math.max(22, Math.min(gy - 8, p.y));
@@ -627,7 +642,7 @@ export class Game {
     c.save(); c.scale(RENDER_SCALE, RENDER_SCALE);
     c.save();
     if (this.shake > 0) c.translate(Math.round((Math.random() - 0.5) * this.shake * 0.5), Math.round((Math.random() - 0.5) * this.shake * 0.5));
-    const menu = this.state === "title" || this.state === "stages" || this.state === "select" || this.state === "diff" || (this.state === "settings" && this.settingsReturn === "title");
+    const menu = this.state === "opening" || this.state === "title" || this.state === "stages" || this.state === "select" || this.state === "diff" || (this.state === "settings" && this.settingsReturn === "title");
     if (menu) this.bgWall(c);
     else {
       [this.bgLondon, this.bgNorway, this.bgParis, this.bgBerlin, this.bgWarsaw][this.stage]?.call(this, c);
@@ -1098,6 +1113,39 @@ export class Game {
     c.fillStyle = "#000"; c.fillText(s, x + 1, y + 1); c.fillStyle = color; c.fillText(s, x, y);
   }
 
+  // 13-second opening: each nation's craft flies in, flashes, shows its name and leaves; any button skips
+  drawOpening(c: CanvasRenderingContext2D) {
+    const t = this.openT, seg = 220;
+    c.fillStyle = "rgba(0,0,0,0.45)"; c.fillRect(0, 0, W, H);
+    for (let i = 0; i < 3; i++) {
+      const a = Math.sin(this.time * 0.02 + i * 2.1) * 0.5;
+      c.save(); c.translate(80 + i * 160, H); c.rotate(a + Math.PI);
+      c.fillStyle = "rgba(255,240,190,0.07)"; c.beginPath(); c.moveTo(0, 0); c.lineTo(-18, 260); c.lineTo(18, 260); c.closePath(); c.fill(); c.restore();
+    }
+    const i = Math.floor(t / seg);
+    const s = SHIPS[i];
+    if (s) {
+      const lt = t - i * seg;
+      const x = lt < 70 ? -60 + (W / 2 + 60) * (1 - Math.pow(1 - lt / 70, 3)) : lt < 170 ? W / 2 : W / 2 + Math.pow((lt - 170) / 50, 2) * (W / 2 + 80);
+      const y = H / 2 - 10 + Math.sin(lt * 0.06) * 4;
+      const blink = lt > 70 && lt < 110 && Math.floor(lt / 4) % 2 === 0;
+      if (lt > 70 && lt < 74) { c.fillStyle = "rgba(255,255,255,0.35)"; c.fillRect(0, 0, W, H); }
+      c.save(); c.translate(Math.round(x), Math.round(y)); c.scale(2, 2);
+      if (!blink) this.drawShip(c, s.id, 0, 0, this.time);
+      c.restore();
+      if (blink) { c.fillStyle = "#fff"; c.globalAlpha = 0.8; c.beginPath(); c.arc(x, y, 26, 0, Math.PI * 2); c.fill(); c.globalAlpha = 1; }
+      if (lt > 75 && lt < 200) {
+        this.text(c, s.name, W / 2, H / 2 + 46, 12, "#ffcf60", "center");
+        this.text(c, s.nation, W / 2, H / 2 + 60, 7, "#c8c0b0", "center");
+      }
+    } else {
+      const lt = t - 3 * seg, k = Math.min(1, lt / 25);
+      c.save(); c.translate(W / 2, 90); c.scale(3 - 2 * k, 3 - 2 * k); c.translate(-W / 2, -90);
+      c.globalAlpha = k; this.drawTitle(c, 74); c.restore(); c.globalAlpha = 1;
+    }
+    if (Math.floor(this.time / 30) % 2 === 0) this.text(c, "PRESS ANY BUTTON", W / 2, 258, 6, "#9aaeb4", "center");
+  }
+
   drawTitle(c: CanvasRenderingContext2D, y: number) {
     this.text(c, "THE REIGN OF THE", W / 2, y, 10, "#c8c0b0", "center");
     this.text(c, "ZEPPELINES", W / 2 + 2, y + 32, 26, "#3a0808", "center");
@@ -1121,12 +1169,13 @@ export class Game {
       this.text(c, (this.settingsSel === 3 ? "> " : "") + "BACK", W / 2, 207, 9, "#ffcf60", "center");
       return;
     }
+    if (this.state === "opening") { this.drawOpening(c); return; }
     if (this.state === "title") {
       c.fillStyle = "rgba(0,0,0,0.55)"; c.fillRect(70, 52, W - 140, 60);
       this.drawTitle(c, 74);
       this.drawShip(c, "de", W / 2, 134, this.time);
       ["START", "STAGE SELECT", "OPTIONS"].forEach((label, i) => this.text(c, (this.titleSel === i ? "> " : "") + label, W / 2, 152 + i * 10, i === 0 ? 8 : 7, this.titleSel === i ? "#ffe66d" : "#9aaeb4", "center"));
-      this.text(c, "v1.7", W - 10, 258, 6, "#9aaeb4", "right");
+      this.text(c, "v1.8", W - 10, 258, 6, "#9aaeb4", "right");
       c.fillStyle = "rgba(0,0,0,0.6)"; c.fillRect(70, 180, W - 140, 64);
       this.text(c, "MOVE ARROWS/WASD/STICK   FIRE SPACE/Z/A", W / 2, 194, 6, "#c8c0b0", "center");
       this.text(c, "POWER X/B   SPECIAL C/RB   HOMING V/LB", W / 2, 208, 6, "#c8c0b0", "center");
@@ -1214,7 +1263,11 @@ export class Game {
       this.text(c, st?.name ?? "", W / 2, H / 2 + 4, 9, "#fff", "center");
       this.text(c, st?.sub ?? "", W / 2, H / 2 + 16, 6, "#a0a0a0", "center");
     }
-    if (this.state === "pause") { this.text(c, "PAUSE", W / 2, H / 2, 16, "#fff", "center"); this.text(c, "OPTIONS", W / 2, H / 2 + 22, 8, "#ffcf60", "center"); }
+    if (this.state === "pause") {
+      c.fillStyle = "rgba(0,0,0,0.6)"; c.fillRect(W / 2 - 80, H / 2 - 34, 160, 76);
+      this.text(c, "PAUSE", W / 2, H / 2 - 12, 16, "#fff", "center");
+      ["RESUME", "OPTIONS", "RESTART GAME"].forEach((label, i) => this.text(c, (this.pauseSel === i ? "> " : "") + label, W / 2, H / 2 + 8 + i * 11, 8, this.pauseSel === i ? "#ffe66d" : "#9aaeb4", "center"));
+    }
     if (this.state === "over") {
       this.text(c, "GAME OVER", W / 2, H / 2 - 10, 20, "#c02020", "center");
       if (blink) this.text(c, "PRESS START", W / 2, H / 2 + 20, 8, "#ffe66d", "center");

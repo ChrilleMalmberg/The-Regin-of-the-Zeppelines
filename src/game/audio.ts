@@ -10,6 +10,8 @@ const N = (semi: number) => hz(semi + 60);
 type Drum = keyof typeof SEGA_PCM;
 
 // Browser-only initialization; imports are safe during SSR and desktop offline.
+export const TITLE_VOCALS = false;
+
 export class GameAudio {
   ctx: AudioContext | null = null;
   master: GainNode | null = null;
@@ -93,6 +95,8 @@ export class GameAudio {
   setShip(id: ShipId) { this.voiceShip = id; }
   private async loadTitle(c: AudioContext) {
     try {
+      // v1.8: the sung anthem is retired; the title plays the instrumental FM march only
+      if (!TITLE_VOCALS || this.ctx !== c) return;
       const response = await fetch("/audio/title-anthem-1941.wav");
       if (!response.ok) return;
       const buffer = await c.decodeAudioData(await response.arrayBuffer());

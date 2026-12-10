@@ -43,3 +43,5 @@ use the editor.
 - Stage obstacle layouts and landmark collision profiles stay in combat.ts with tests, so visible mountain corridors and destructible landmarks use the same rules as gameplay.
 
 - Stage music is chosen through stageSong() in config.ts (title anthem keeps slot 4, the Warsaw finale is slot 5), so adding stages never shifts the title track.
+- Ship movement eases velocity toward input (MOVE_EASE in engine.ts) for a slight softness; keep it high so arcade control stays tight.
+- The game boots into a skippable "opening" state (OPENING_LEN frames) before the title; the title plays the instrumental FM march (TITLE_VOCALS=false in audio.ts disables the sung PCM anthem).

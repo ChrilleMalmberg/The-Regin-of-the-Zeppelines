@@ -32,4 +32,6 @@ use the editor.
 ## Desktop build
 - Windows desktop build lives in electron/ (main.cjs serves dist over 127.0.0.1); package with @electron/packager, not electron-builder (7zip fails in sandbox).
 - Game rules (ships, difficulties, stages) live as pure data in src/game/config.ts with tests in src/test/game-config.test.ts, so balance changes stay testable.
-- Game engine is plain canvas + WebAudio FM synth in src/game/engine.ts at a fixed 480x270 internal resolution; no game libraries, and the pixel font is bundled in public/fonts so the desktop build works offline.
+- Game engine is plain canvas + WebAudio FM synth in src/game/engine.ts with a fixed 480x270 simulation and 960x540 rendering resolution; no game libraries, and the pixel font is bundled in public/fonts so the desktop build works offline.
+
+- Detailed craft sprites and rendering palettes live in src/game/visuals.ts and are cached on a doubled pixel grid; resolution changes never alter simulation coordinates, collisions or weapon balance.

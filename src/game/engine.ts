@@ -1,14 +1,17 @@
 // The Reign of the Zeppelines: 16-bit WW2 dieselpunk side-scrolling shoot 'em up (canvas 2D + WebAudio FM synth).
 import { SHIPS, DIFFS, STAGES, UK, MEDIUM, SPECIAL_FRAMES, NUKE_FRAMES, enemyShotSpeed, armourAfterHit, type Ship, type Diff, type ShipId } from "./config";
 
+import { RENDER_SCALE, FIRE, METAL, drawCraft, impactProfile } from "./visuals";
+
 export const W = 480;
 export const H = 270;
 
 type Vec = { x: number; y: number };
 type Bullet = Vec & { vx: number; vy: number; dmg: number; r: number; kind: "shot" | "laser" | "missile" | "charge" | "enemy"; color: string; dead: boolean; arc?: boolean; hits?: Set<Enemy> };
 type Kind = "plane" | "bomber" | "balloon" | "zeppelin" | "v2" | "flak" | "ship" | "boat" | "boss";
-type Enemy = Vec & { kind: Kind; hp: number; maxHp: number; t: number; r: number; baseY: number; vx: number; vy: number; score: number; fire: number; drop: boolean };
+type Enemy = Vec & { kind: Kind; hp: number; maxHp: number; t: number; r: number; baseY: number; vx: number; vy: number; score: number; fire: number; drop: boolean; hitFlash?: number };
 type Particle = Vec & { vx: number; vy: number; life: number; max: number; color: string; size: number };
+type Blast = Vec & { life: number; max: number; scale: number };
 type Capsule = Vec & { t: number; blue: boolean };
 
 const SLOTS = ["SPEED", "MISSILE", "DOUBLE", "CANNON", "OPTION", "?"] as const;
@@ -70,7 +73,16 @@ class Audio {
     else { this.burst(0.16, 0.5 * v, 700, "lowpass", t); this.fm(70, 0.14, 0.5, 6, 0.35 * v, t, -40); this.burst(0.04, 0.2, 3000, "bandpass", t + 0.01); }
     if (heavy) this.fm(60, 0.09, 0.5, 5, 0.2, t, -30);
   }
-  hit() { this.burst(0.03, 0.15, 3500, "bandpass"); }
+  lastHit = -1;
+  hit(boss = false, heavy = false) {
+    const t = this.ctx?.currentTime ?? 0;
+    if (t - this.lastHit < (boss ? 0.055 : 0.085)) return;
+    this.lastHit = t;
+    const profile = impactProfile(boss, heavy);
+    this.burst(profile.duration, boss ? 0.34 : 0.18, boss ? 1500 : 3800, "bandpass");
+    this.fm(profile.pitch, profile.duration, boss ? 2.73 : 1.41, boss ? 7 : 3, boss ? 0.22 : 0.1, t, -profile.pitch * 0.65);
+    if (boss) { this.burst(0.045, 0.2, 6500, "highpass", t); this.fm(880, 0.12, 1.47, 2, 0.08, t, -480); }
+  }
   boom(big: boolean) { const t = this.ctx?.currentTime ?? 0; this.burst(big ? 1.3 : 0.45, big ? 0.9 : 0.5, big ? 600 : 1300, "lowpass", t); this.fm(big ? 55 : 120, big ? 0.9 : 0.3, 0.5, 8, 0.35, t, -40); }
   nuke() { const t = this.ctx?.currentTime ?? 0; this.burst(2.6, 1, 400, "lowpass", t); this.fm(40, 2.4, 0.5, 10, 0.5, t, -20); this.burst(0.4, 0.6, 2000, "bandpass", t); }
   capsule() { this.fm(N(24), 0.08, 2, 1.5, 0.12, 0); this.fm(N(31), 0.12, 2, 1.5, 0.12, (this.ctx?.currentTime ?? 0) + 0.07); }
@@ -138,11 +150,13 @@ export class Game {
   bullets: Bullet[] = []; enemies: Enemy[] = []; parts: Particle[] = []; caps: Capsule[] = [];
   trail: Vec[] = [];
   scroll = 0; time = 0; spawnT = 0; bossOn = false; shake = 0; flash = 0; introT = 0;
+  blasts: Blast[] = [];
   raf = 0; last = 0;
 
   constructor(public canvas: HTMLCanvasElement) {
     const c = canvas.getContext("2d");
     if (!c) throw new Error("Canvas not supported");
+    this.canvas.width = W * RENDER_SCALE; this.canvas.height = H * RENDER_SCALE;
     this.ctx = c; c.imageSmoothingEnabled = false;
     this.hi = Number(localStorage.getItem("starlance-hi") ?? 0) || 0;
   }
@@ -221,7 +235,7 @@ export class Game {
   losePowers() { this.cursor = -1; this.speed = 0; this.missile = false; this.weapon = "shot"; this.options = 0; this.shield = 0; }
   beginStage() {
     this.state = "intro"; this.introT = 170;
-    this.bullets = []; this.enemies = []; this.parts = []; this.caps = []; this.trail = [];
+    this.blasts = []; this.bullets = []; this.enemies = []; this.parts = []; this.caps = []; this.trail = [];
     this.player = { x: 70, y: H / 2, inv: 120, alive: true, respawn: 0 };
     this.hp = this.ship.hp; this.special = this.ship.charges; this.specialT = 0; this.nukeT = 0;
     this.scroll = 0; this.spawnT = 60; this.bossOn = false; this.input.clear();
@@ -303,9 +317,13 @@ export class Game {
         const rx = b.kind === "laser" ? 14 : b.r;
         const ry = e.kind === "ship" || e.kind === "boss" ? e.r * 0.8 : e.r;
         if (Math.abs(b.x - e.x) < rx + e.r && Math.abs(b.y - e.y) < b.r + ry) {
-          e.hp -= b.dmg; this.spark(b.x, b.y);
+          e.hp -= b.dmg; e.hitFlash = 6;
+          const boss = e.kind === "boss", heavy = b.kind === "charge" || b.kind === "missile";
+          this.spark(b.x, b.y, boss, heavy);
+          this.au.hit(boss, heavy);
+          if (boss) { this.shake = Math.max(this.shake, heavy ? 5 : 2); }
           if (b.hits) b.hits.add(e); else b.dead = true;
-          if (e.hp <= 0) this.kill(e); else if (Math.random() < 0.3) this.au.hit();
+          if (e.hp <= 0) this.kill(e);
           if (!b.hits) break;
         }
       }
@@ -333,6 +351,8 @@ export class Game {
     this.enemies = this.enemies.filter((e) => e.hp > 0 && e.x > -100 && e.y < H + 60 && e.y > -60);
 
     for (const q of this.parts) { q.x += q.vx * dt; q.y += q.vy * dt; q.vx *= 0.95; q.vy *= 0.95; q.life -= dt; }
+    for (const blast of this.blasts) blast.life -= dt;
+    this.blasts = this.blasts.filter((blast) => blast.life > 0);
     this.parts = this.parts.filter((q) => q.life > 0);
     if (this.parts.length > 900) this.parts.splice(0, this.parts.length - 900);
   }
@@ -428,6 +448,7 @@ export class Game {
   }
 
   updateEnemy(e: Enemy, dt: number) {
+    e.hitFlash = Math.max(0, (e.hitFlash ?? 0) - dt);
     e.t += dt; const p = this.player, gy = groundY(this.stage);
     const aim = () => Math.atan2(p.y - e.y, p.x - e.x);
     if (e.kind === "plane") { e.x -= 2.3 * dt; e.y = e.baseY + Math.sin(e.t * 0.05) * 22 + (e.x < W * 0.5 ? (p.y - e.y) * 0.01 : 0); }
@@ -474,7 +495,12 @@ export class Game {
     if (this.score > this.hi) { this.hi = this.score; localStorage.setItem("starlance-hi", String(this.hi)); }
     const big = e.kind === "boss" || e.kind === "zeppelin" || e.kind === "ship" || e.kind === "bomber";
     this.explode(e.x, e.y, big ? 3 : 1);
-    if (e.kind === "boss") for (let i = 0; i < 10; i++) setTimeout(() => this.explode(e.x + (Math.random() - 0.5) * 90, e.y + (Math.random() - 0.5) * 60, 2), i * 120);
+    if (e.kind === "boss") for (let i = 0; i < 18; i++) setTimeout(() => {
+      if (this.state !== "play") return;
+      this.explode(e.x + (Math.random() - 0.5) * 155, e.y + (Math.random() - 0.5) * 65, 1.2 + Math.random() * 1.5);
+      if (i % 4 === 0) this.au.boom(true);
+      this.shake = Math.max(this.shake, 12);
+    }, i * 95);
     if (this.nukeT <= 0 || Math.random() < 0.15) this.au.boom(big);
     if (big) this.shake = e.kind === "boss" ? 34 : 10;
     if (this.nukeT <= 0 && (e.drop || (e.kind !== "boss" && Math.random() < 0.05))) this.caps.push({ x: e.x, y: Math.min(e.y, groundY(this.stage) - 12), t: 0, blue: Math.random() < 0.08 });
@@ -501,18 +527,44 @@ export class Game {
     this.losePowers();
   }
 
-  spark(x: number, y: number) { for (let i = 0; i < 3; i++) this.parts.push({ x, y, vx: Math.random() * 2 - 2, vy: Math.random() * 2 - 1, life: 8, max: 8, color: "#fff", size: 2 }); }
-  explode(x: number, y: number, scale: number) {
-    const cols = ["#fff8d0", "#ffe66d", "#ffb347", "#ff6b3d", "#c0392b", "#555", "#333"];
-    for (let i = 0; i < 18 * scale; i++) {
-      const a = Math.random() * Math.PI * 2, s = Math.random() * 2.4 * scale + 0.4;
-      this.parts.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: 18 + Math.random() * 26, max: 44, color: cols[Math.floor(Math.random() * cols.length)] ?? "#fff", size: Math.random() < 0.4 ? 4 : 2 });
+  spark(x: number, y: number, boss = false, heavy = false) {
+    const profile = impactProfile(boss, heavy);
+    for (let i = 0; i < profile.sparks; i++) {
+      const a = Math.PI + (Math.random() - 0.5) * 2.8, speed = 1 + Math.random() * (boss ? 5 : 3);
+      this.parts.push({ x, y, vx: Math.cos(a) * speed, vy: Math.sin(a) * speed, life: 10 + Math.random() * 12, max: 22, color: FIRE[i % 3] ?? "#fff", size: i % 3 ? 0.8 : 1.5 });
     }
+    for (let i = 0; i < profile.fireballs; i++) this.blasts.push({ x: x + (Math.random() - 0.5) * 8, y: y + (Math.random() - 0.5) * 8, life: 15 + i * 4, max: 15 + i * 4, scale: heavy ? 0.55 : 0.32 });
+  }
+  explode(x: number, y: number, scale: number) {
+    this.blasts.push({ x, y, life: 40, max: 40, scale });
+    for (let j = 0; j < Math.ceil(scale * 3); j++) this.blasts.push({ x: x + (Math.random() - 0.5) * scale * 12, y: y + (Math.random() - 0.5) * scale * 9, life: 24 + j * 5, max: 24 + j * 5, scale: scale * 0.55 });
+    for (let i = 0; i < 30 * scale; i++) {
+      const a = Math.random() * Math.PI * 2, speed = (0.5 + Math.random() * 2.3) * scale;
+      this.parts.push({ x, y, vx: Math.cos(a) * speed, vy: Math.sin(a) * speed, life: 24 + Math.random() * 40, max: 64, color: i % 3 === 0 ? (METAL[i % METAL.length] ?? "#888") : (FIRE[i % FIRE.length] ?? "#fff"), size: Math.random() < 0.2 ? 3 : 1 });
+    }
+  }
+  drawBlast(c: CanvasRenderingContext2D, blast: Blast) {
+    const k = 1 - blast.life / blast.max, radius = (3 + Math.sin(Math.min(1, k * 1.3) * Math.PI / 2) * 15) * blast.scale;
+    c.save(); c.translate(blast.x, blast.y);
+    if (k < 0.55) { c.globalAlpha = (1 - k / 0.55) * 0.7; c.strokeStyle = "#fff2be"; c.lineWidth = 1; c.beginPath(); c.arc(0, 0, (4 + k * 48) * blast.scale, 0, Math.PI * 2); c.stroke(); }
+    for (let i = 0; i < 9; i++) {
+      const a = i * 2.4, spread = radius * 0.5, r = radius * (0.5 + hash(i * 7) * 0.25);
+      const xx = Math.cos(a) * spread, yy = Math.sin(a) * spread - k * blast.scale * 6;
+      c.globalAlpha = Math.min(1, blast.life / 12);
+      c.fillStyle = k > 0.55 ? (i % 2 ? "#41434c" : "#62626a") : "#9b262d";
+      c.beginPath(); c.arc(xx, yy, r, 0, Math.PI * 2); c.fill();
+      if (k < 0.7) { for (let layer = 0; layer < 4; layer++) {
+        c.fillStyle = FIRE[Math.min(5, Math.floor(k * 5) + 3 - layer)] ?? "#fff";
+        c.beginPath(); c.arc(xx - layer * 0.5, yy - layer * 0.6, r * (0.85 - layer * 0.18), 0, Math.PI * 2); c.fill();
+      } }
+    }
+    c.restore();
   }
 
   // ---------------------------------------------------------------- rendering
   draw() {
     const c = this.ctx;
+    c.save(); c.scale(RENDER_SCALE, RENDER_SCALE);
     c.save();
     if (this.shake > 0) c.translate(Math.round((Math.random() - 0.5) * this.shake * 0.5), Math.round((Math.random() - 0.5) * this.shake * 0.5));
     const menu = this.state === "title" || this.state === "select" || this.state === "diff";
@@ -525,17 +577,22 @@ export class Game {
       this.drawPlayer(c);
       for (const q of this.parts) { c.globalAlpha = Math.max(0, Math.min(1, q.life / q.max * 1.5)); c.fillStyle = q.color; c.fillRect(Math.round(q.x), Math.round(q.y), q.size, q.size); }
       c.globalAlpha = 1;
+      for (const blast of this.blasts) this.drawBlast(c, blast);
       this.fgStage(c);
       if (this.nukeT > 0) this.drawNuke(c);
     }
     c.restore();
     if (this.flash > 0) { c.fillStyle = `rgba(255,240,210,${Math.min(1, this.flash / 25)})`; c.fillRect(0, 0, W, H); }
     this.drawHud(c);
+    c.restore();
   }
 
   grad(c: CanvasRenderingContext2D, stops: string[], h = H) {
-    const band = Math.ceil(h / stops.length);
-    stops.forEach((s, i) => { c.fillStyle = s; c.fillRect(0, i * band, W, band + 1); });
+    const gradient = c.createLinearGradient(0, 0, 0, h);
+    stops.forEach((s, i) => gradient.addColorStop(i / (stops.length - 1), s));
+    c.fillStyle = gradient; c.fillRect(0, 0, W, h);
+    c.fillStyle = "rgba(210,225,240,0.035)";
+    for (let y = 0; y < h; y += 2) for (let x = y % 4; x < W; x += 4) c.fillRect(x, y, 0.5, 0.5);
   }
 
   // Balkenkreuz-style cross used as enemy insignia
@@ -593,6 +650,10 @@ export class Game {
       c.fillStyle = color;
       if (kind === 0 && n % 7 === 0) { landmark(x, n); continue; }
       c.fillRect(x, base - h, wdt - 2, h + 60);
+      c.fillStyle = "rgba(210,219,234,0.12)"; c.fillRect(x, base - h, 1, h); c.fillRect(x, base - h, wdt - 2, 1);
+      c.fillStyle = "rgba(0,0,0,0.3)";
+      for (let row = base - h + 8; row < base; row += 8) { c.fillRect(x, row, wdt - 2, 0.5); for (let col = x + ((row % 16) ? 3 : 7); col < x + wdt - 3; col += 8) c.fillRect(col, row, 0.5, 8); }
+      c.fillStyle = color;
       if (kind <= 2) { c.beginPath(); c.moveTo(x - 1, base - h); c.lineTo(x + wdt / 2 - 1, base - h - 10); c.lineTo(x + wdt - 1, base - h); c.fill(); }
       else if (kind === 3) { c.fillRect(x + 4, base - h - 10, 4, 10); c.fillRect(x + wdt - 10, base - h - 8, 4, 8); }
       if (lit) { c.fillStyle = lit; for (let k = 4; k < wdt - 6; k += 8) for (let j = 6; j < h - 2; j += 9) if (hash(n * 13 + k + j * 3) > 0.7) c.fillRect(x + k, base - h + j, 3, 4); }
@@ -734,42 +795,7 @@ export class Game {
 
   // player crafts, facing right
   drawShip(c: CanvasRenderingContext2D, id: ShipId, x: number, y: number, t: number) {
-    const R = (cx: number, cy: number, w: number, h: number, col: string) => { c.fillStyle = col; c.fillRect(x + cx, y + cy, w, h); };
-    const pf = Math.floor(t / 2) % 2;
-    if (id === "uk") { // Spitfire-style propeller fighter, RAF camouflage
-      R(-13, -2, 25, 6, "#1a2014"); R(-12, -1, 23, 4, "#5a6a3a"); R(-7, -1, 6, 2, "#6a5034"); R(3, 0, 5, 2, "#6a5034");
-      R(-12, 2, 22, 1, "#9aa088"); // duck-egg belly
-      R(-14, -7, 5, 6, "#1a2014"); R(-13, -6, 3, 5, "#5a6a3a"); R(-13, -6, 1, 4, "#c02020"); R(-12, -6, 1, 4, "#e8e8e8"); R(-11, -6, 1, 4, "#2040a0");
-      c.fillStyle = "#1a2014"; c.beginPath(); c.ellipse(x - 1, y + 3, 10, 3.5, 0, 0, 7); c.fill();
-      c.fillStyle = "#5a6a3a"; c.beginPath(); c.ellipse(x - 1, y + 3, 9, 2.5, 0, 0, 7); c.fill();
-      c.fillStyle = "#2040a0"; c.beginPath(); c.arc(x - 3, y + 3, 2.5, 0, 7); c.fill(); c.fillStyle = "#e8e8e8"; c.fillRect(x - 4, y + 2, 2, 2); c.fillStyle = "#c02020"; c.fillRect(x - 4, y + 2, 1, 1);
-      R(1, -4, 5, 3, "#1a2014"); R(2, -4, 3, 2, "#9ad0ff");
-      R(11, -2, 3, 5, "#3a3a3a"); R(14, -1, 1, 3, "#c8a040");
-      c.fillStyle = "#e0e0e0"; if (pf) c.fillRect(x + 15, y - 7, 1, 15); else c.fillRect(x + 15, y - 3, 1, 7);
-      R(-6, 0, 2, 1, "#ffcf60");
-    } else if (id === "us") { // jet bomber, olive drab with star insignia
-      c.fillStyle = "#1c1e18"; c.beginPath(); c.moveTo(x - 16, y - 3); c.lineTo(x + 10, y - 3); c.lineTo(x + 20, y); c.lineTo(x + 10, y + 4); c.lineTo(x - 16, y + 4); c.fill();
-      c.fillStyle = "#6a7048"; c.beginPath(); c.moveTo(x - 15, y - 2); c.lineTo(x + 10, y - 2); c.lineTo(x + 18, y); c.lineTo(x + 10, y + 3); c.lineTo(x - 15, y + 3); c.fill();
-      R(-15, -2, 25, 1, "#9aa070"); R(-15, 2, 25, 1, "#a8b0b8");
-      c.fillStyle = "#1c1e18"; c.beginPath(); c.moveTo(x + 2, y + 1); c.lineTo(x - 10, y + 10); c.lineTo(x - 4, y + 10); c.lineTo(x + 6, y + 1); c.fill();
-      c.fillStyle = "#565c3c"; c.beginPath(); c.moveTo(x + 2, y + 2); c.lineTo(x - 8, y + 9); c.lineTo(x - 5, y + 9); c.lineTo(x + 4, y + 2); c.fill();
-      R(-16, -8, 5, 6, "#1c1e18"); R(-15, -7, 3, 5, "#6a7048");
-      R(-9, 4, 12, 4, "#1c1e18"); R(-8, 5, 10, 2, "#8a9098"); // engine pods
-      c.fillStyle = "#1a3060"; c.beginPath(); c.arc(x - 5, y, 2.5, 0, 7); c.fill(); R(-7, 0, 5, 1, "#f0f0f0"); R(-5, -2, 1, 4, "#f0f0f0");
-      R(6, -4, 5, 2, "#9ad0ff"); R(16, -1, 3, 2, "#3a3a3a");
-      const fl = Math.random() < 0.5 ? "#ffb347" : "#5ef0ff"; R(-19 - (pf ? 2 : 0), -1, 4 + (pf ? 2 : 0), 3, fl); R(-13 - (pf ? 2 : 0), 5, 4, 2, fl);
-    } else { // war zeppelin, Imperial grey with brass gondola
-      c.fillStyle = "#1e1e22"; c.beginPath(); c.ellipse(x, y - 1, 24, 9, 0, 0, 7); c.fill();
-      c.fillStyle = "#7a7a80"; c.beginPath(); c.ellipse(x, y - 2, 23, 7.5, 0, 0, 7); c.fill();
-      c.fillStyle = "#a8a8b0"; c.fillRect(x - 18, y - 8, 34, 2);
-      c.fillStyle = "#5a5a60"; for (let k = -18; k < 20; k += 6) c.fillRect(x + k, y - 8, 1, 13);
-      R(-26, -10, 7, 4, "#4a4a50"); R(-26, 4, 7, 4, "#4a4a50"); R(-24, -13, 3, 22, "#3a3a40");
-      this.cross(c, x - 23, y - 9, 3);
-      R(-8, 6, 18, 5, "#3a2a1a"); R(-7, 7, 16, 2, "#c8a040"); R(-5, 9, 2, 1, "#ffcf60"); R(0, 9, 2, 1, "#ffcf60"); R(10, 7, 6, 2, "#5a5a5a");
-      R(16, 8, 6, 1, "#3a3a3a"); // cannon
-      R(-30, -2, 2, 2, "#3a3a3a"); c.fillStyle = "#e0e0e0"; if (pf) c.fillRect(x - 31, y - 6, 1, 10); else c.fillRect(x - 31, y - 2, 1, 3);
-      R(22, -3, 2, 2, "#c02020");
-    }
+    drawCraft(c, id, x, y, t);
   }
 
   drawPlayer(c: CanvasRenderingContext2D) {
@@ -795,24 +821,13 @@ export class Game {
   drawEnemy(c: CanvasRenderingContext2D, e: Enemy) {
     const x = Math.round(e.x), y = Math.round(e.y), dmg = e.hp < e.maxHp && Math.floor(this.time / 3) % 2 === 0;
     const R = (cx: number, cy: number, w: number, h: number, col: string) => { c.fillStyle = col; c.fillRect(x + cx, y + cy, w, h); };
-    const pf = Math.floor(e.t / 2) % 2;
+    if (e.kind === "plane" || e.kind === "bomber" || e.kind === "zeppelin") {
+      drawCraft(c, e.kind === "zeppelin" ? "de" : "us", x, y, e.t, true, e.kind !== "plane");
+      this.damageDetail(c, e, x, y);
+      if (e.kind !== "plane") this.hpBar(c, e, x - 24, y - 24, 48);
+      return;
+    }
     switch (e.kind) {
-      case "plane": { // Bf 109-style fighter, facing left
-        R(-10, -2, 21, 5, "#1a1c1a"); R(-9, -1, 19, 3, e.drop ? "#8a6a2a" : "#5a6260"); R(-9, 1, 19, 1, "#8aa0b0");
-        R(8, -6, 4, 5, "#1a1c1a"); R(9, -5, 2, 4, "#5a6260");
-        R(-4, 2, 9, 3, "#3a403e"); R(-2, -4, 4, 2, "#9ad0ff");
-        R(-11, -1, 2, 3, "#e0c020");
-        R(-13, pf ? -6 : -2, 1, pf ? 12 : 5, "#d0d0d0");
-        R(1, 2, 2, 2, "#101010"); break;
-      }
-      case "bomber": { // He 111-style bomber with glazed nose
-        R(-20, -4, 40, 9, "#141614"); R(-19, -3, 38, 7, "#4a5248"); R(-19, 2, 38, 2, "#7a90a0");
-        c.fillStyle = "#9ad0ff"; c.beginPath(); c.arc(x - 19, y, 4, Math.PI / 2, Math.PI * 1.5); c.fill();
-        R(-8, 4, 18, 4, "#2a2e2a"); R(-12, 6, 8, 4, "#3a3e3a"); R(4, 6, 8, 4, "#3a3e3a");
-        R(-14, pf ? 2 : 5, 1, pf ? 11 : 5, "#d0d0d0"); R(2, pf ? 2 : 5, 1, pf ? 11 : 5, "#d0d0d0");
-        R(16, -10, 5, 7, "#141614"); R(17, -9, 3, 6, "#4a5248");
-        this.cross(c, x + 6, y, 3); this.hpBar(c, e, x - 16, y - 12, 32); break;
-      }
       case "balloon": { // barrage balloon with cable
         c.strokeStyle = "#5a5a5a"; c.beginPath(); c.moveTo(x, y + 6); c.lineTo(x + 4, groundY(this.stage)); c.stroke();
         c.fillStyle = "#2a2a2e"; c.beginPath(); c.ellipse(x, y, 13, 7, 0, 0, 7); c.fill();
@@ -844,21 +859,27 @@ export class Game {
         c.fillStyle = "#202020"; c.fillRect(-11, -5, 4, 10); c.fillStyle = "#c03030"; c.fillRect(9, -1, 3, 2);
         c.restore(); break;
       }
-      case "zeppelin": {
-        c.fillStyle = "#222226"; c.beginPath(); c.ellipse(x, y, 46, 16, 0, 0, 7); c.fill();
-        c.fillStyle = "#6a6a70"; c.beginPath(); c.ellipse(x, y - 2, 44, 13, 0, 0, 7); c.fill();
-        c.fillStyle = "#9a9aa0"; c.fillRect(x - 36, y - 10, 70, 3);
-        c.fillStyle = "#4a4a50"; for (let k = -36; k < 40; k += 10) c.fillRect(x + k, y - 13, 1, 24);
-        c.fillStyle = "#8a1010"; c.fillRect(x - 40, y + 1, 80, 3);
-        R(30, -14, 14, 6, "#4a4a50"); R(30, 8, 14, 6, "#4a4a50"); R(38, -18, 4, 36, "#3a3a40");
-        this.cross(c, x + 36, y - 13, 4);
-        R(-14, 12, 26, 7, "#3a2a20"); R(-13, 13, 24, 2, "#c8a040"); R(-12, 15, 4, 2, "#ffcf60"); R(-4, 15, 4, 2, "#ffcf60"); R(4, 15, 4, 2, "#ffcf60");
-        R(46, pf ? -6 : -2, 1, pf ? 12 : 4, "#d0d0d0");
-        this.hpBar(c, e, x - 30, y - 24, 60); break;
-      }
       case "boss": this.drawBoss(c, e, x, y); break;
     }
-    if (dmg && e.kind !== "boss" && e.kind !== "zeppelin" && e.kind !== "ship") { c.globalAlpha = 0.45; c.fillStyle = "#fff"; c.fillRect(x - e.r, y - e.r * 0.6, e.r * 2, e.r * 1.2); c.globalAlpha = 1; }
+    if (dmg && e.kind !== "boss" && e.kind !== "ship") { c.globalAlpha = 0.45; c.fillStyle = "#fff"; c.fillRect(x - e.r, y - e.r * 0.6, e.r * 2, e.r * 1.2); c.globalAlpha = 1; }
+  }
+
+  damageDetail(c: CanvasRenderingContext2D, e: Enemy, x: number, y: number) {
+    const boss = e.kind === "boss", lost = 1 - e.hp / e.maxHp;
+    if ((e.hitFlash ?? 0) > 0) {
+      c.save(); c.globalAlpha = (e.hitFlash ?? 0) / 6 * 0.65; c.strokeStyle = "#fff3bd"; c.lineWidth = 1;
+      c.beginPath(); c.ellipse(x, y, boss ? 78 : e.r + 4, boss ? 26 : 6, 0, 0, Math.PI * 2); c.stroke(); c.restore();
+    }
+    for (let i = 0; i < Math.floor(lost * (boss ? 9 : 3)); i++) {
+      const xx = x + (hash(i * 5 + 2) - 0.5) * (boss ? 125 : 25), yy = y + (hash(i * 7 + 1) - 0.5) * (boss ? 33 : 8);
+      c.fillStyle = "#191b24"; c.fillRect(xx - 3, yy - 1, 6, 3); c.fillStyle = "#c55432"; c.fillRect(xx, yy, 2, 1);
+      for (let puff = 0; puff < 3; puff++) {
+        const k = ((this.time * 0.035 + i * 0.3 + puff / 3) % 1);
+        c.save(); c.globalAlpha = (1 - k) * 0.55; c.fillStyle = "#484952";
+        c.beginPath(); c.arc(xx + k * 9, yy - k * 20, 1.5 + k * 5, 0, Math.PI * 2); c.fill(); c.restore();
+      }
+      if (boss && lost > 0.4) { c.fillStyle = Math.floor(this.time / 3 + i) % 2 ? "#ffc857" : "#f4782a"; c.fillRect(xx - 1, yy - 3 - Math.sin(this.time + i) * 2, 2, 4); }
+    }
   }
 
   hpBar(c: CanvasRenderingContext2D, e: Enemy, x: number, y: number, w: number) { if (e.hp >= e.maxHp) return; c.fillStyle = "#200"; c.fillRect(x, y, w, 3); c.fillStyle = "#ff3d3d"; c.fillRect(x, y, w * Math.max(0, e.hp / e.maxHp), 3); }
@@ -899,6 +920,21 @@ export class Game {
       for (let k = -60; k < 0; k += 12) R(k, 8, 4, 3, "#ffcf60");
       R(-92, -4, 8, 8, core); R(-90, -2, 4, 4, "#fff");
     }
+    // Polished hull seams, rivets, glowing ports and localised battle damage.
+    c.save(); c.translate(x, y);
+    if (this.stage === 0 || this.stage === 3) {
+      const big = this.stage === 3 ? 1.25 : 1;
+      c.beginPath(); c.ellipse(0, -3, 77 * big, 23 * big, 0, 0, Math.PI * 2); c.clip();
+      for (let row = -24; row < 24; row += 6) {
+        c.fillStyle = "rgba(210,232,233,0.22)"; c.fillRect(-90 * big, row * big, 180 * big, 0.5);
+        c.fillStyle = "rgba(9,18,26,0.32)"; c.fillRect(-90 * big, row * big + 0.5, 180 * big, 0.5);
+        for (let col = -70; col < 75; col += 8) { c.fillStyle = "#b0babb"; c.fillRect(col * big, row * big + 2, 0.7, 0.7); }
+      }
+      const shine = c.createLinearGradient(0, -28 * big, 0, 22 * big); shine.addColorStop(0, "rgba(207,234,238,0.45)"); shine.addColorStop(0.5, "rgba(120,155,166,0.08)"); shine.addColorStop(1, "rgba(0,9,18,0.45)"); c.fillStyle = shine; c.fillRect(-100 * big, -30 * big, 200 * big, 60 * big);
+    } else {
+      for (let col = -65; col < 50; col += 10) { c.fillStyle = "#8b9ca1"; c.fillRect(col, -3, 5, 0.5); c.fillRect(col, 5, 0.5, 0.5); }
+    }
+    c.restore(); this.damageDetail(c, e, x, y);
     // boss hp bar with name
     c.fillStyle = "#200"; c.fillRect(W / 2 - 90, 24, 180, 5); c.fillStyle = "#ff3d3d"; c.fillRect(W / 2 - 90, 24, 180 * Math.max(0, e.hp / e.maxHp), 5);
     this.text(c, STAGES[this.stage]?.boss ?? "", W / 2, 38, 6, "#ffcf60", "center");

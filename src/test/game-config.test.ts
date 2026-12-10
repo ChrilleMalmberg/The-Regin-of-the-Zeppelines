@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { UK, US, DE, EASY, MEDIUM, HARD, SPECIAL_FRAMES, NUKE_FRAMES, enemyShotSpeed, armourAfterHit } from "../game/config";
+import { UK, US, DE, EASY, MEDIUM, HARD, SPECIAL_FRAMES, NUKE_FRAMES, STAGE_LENGTH, bossHealth, enemyShotSpeed, armourAfterHit } from "../game/config";
 
 describe("ships", () => {
   it("planes take 3 hits, the zeppelin 5", () => { expect(UK.hp).toBe(3); expect(US.hp).toBe(3); expect(DE.hp).toBe(5); });
@@ -16,5 +16,19 @@ describe("difficulty", () => {
     expect(enemyShotSpeed(0, EASY)).toBeLessThan(enemyShotSpeed(0, MEDIUM));
     expect(enemyShotSpeed(0, MEDIUM)).toBeLessThan(enemyShotSpeed(0, HARD));
     expect(EASY.fireDelay).toBeGreaterThan(MEDIUM.fireDelay); expect(MEDIUM.fireDelay).toBeGreaterThan(HARD.fireDelay);
+  });
+});
+
+describe("extended stages and tougher bosses", () => {
+  it("doubles the original stage length before boss arrival", () => {
+    expect(STAGE_LENGTH).toBe(3000 * 2);
+  });
+  it("doubles every boss hull while preserving difficulty scaling", () => {
+    const original = [240, 320, 380, 480];
+    original.forEach((hp, stage) => {
+      expect(bossHealth(stage, MEDIUM)).toBe(hp * 2);
+      expect(bossHealth(stage, EASY)).toBe(hp * 2 * 0.8);
+      expect(bossHealth(stage, HARD)).toBe(hp * 2 * 1.3);
+    });
   });
 });

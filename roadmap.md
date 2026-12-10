@@ -1,4 +1,4 @@
-# Heavier weapon audio
-- [x] Check Steel Empire references without copying its sounds.
-- [x] Strengthen gunfire and boss impacts while leaving music unchanged.
-- [x] Test effects and verify actual boss hits in gameplay.
+# Windows audio and balance release
+- [x] Double stage length and boss health, with regression tests.
+- [x] Package the latest music and heavier effects for Windows.
+- [x] Verify the packaged game offline and inspect the download archive.

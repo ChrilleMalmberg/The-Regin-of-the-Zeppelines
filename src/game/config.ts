@@ -2,6 +2,7 @@
 export const FPS = 60;
 export const SPECIAL_FRAMES = 30 * FPS; // 30 second specials
 export const NUKE_FRAMES = 5 * FPS; // each mini nuke clears the screen for 5 seconds
+export const STAGE_LENGTH = 6000; // double the original 3000-unit flight before the boss
 
 export type ShipId = "uk" | "us" | "de";
 export type Special = "cloak" | "fury" | "nuke";
@@ -22,6 +23,8 @@ export const EASY: Diff = { name: "EASY", desc: "FEW SLOW SHOTS  5 LIVES", bulle
 export const MEDIUM: Diff = { name: "MEDIUM", desc: "BALANCED  3 LIVES", bulletSpeed: 1, fireDelay: 1.35, enemyHp: 1, lives: 3, spawn: 1 };
 export const HARD: Diff = { name: "HARD", desc: "FAST SHOTS  TOUGH FOES", bulletSpeed: 1.25, fireDelay: 1, enemyHp: 1.3, lives: 3, spawn: 0.85 };
 export const DIFFS: readonly Diff[] = [EASY, MEDIUM, HARD];
+export const BOSS_HP = [480, 640, 760, 960] as const; // double the original hull strength
+export const bossHealth = (stage: number, difficulty: Diff) => (BOSS_HP[stage] ?? 600) * difficulty.enemyHp;
 
 export const STAGES = [
   { name: "LONDON BLITZ", sub: "SEPTEMBER 1940", boss: "BLITZ ZEPPELIN" },

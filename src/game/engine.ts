@@ -1,5 +1,5 @@
 // The Reign of the Zeppelines: 16-bit WW2 dieselpunk side-scrolling shoot 'em up (canvas 2D + WebAudio FM synth).
-import { SHIPS, DIFFS, STAGES, UK, MEDIUM, SPECIAL_FRAMES, NUKE_FRAMES, enemyShotSpeed, armourAfterHit, type Ship, type Diff, type ShipId } from "./config";
+import { SHIPS, DIFFS, STAGES, UK, MEDIUM, SPECIAL_FRAMES, NUKE_FRAMES, STAGE_LENGTH, bossHealth, enemyShotSpeed, armourAfterHit, type Ship, type Diff, type ShipId } from "./config";
 
 import { RENDER_SCALE, FIRE, METAL, drawCraft, impactProfile } from "./visuals";
 import { GameAudio } from "./audio";
@@ -16,7 +16,6 @@ type Blast = Vec & { life: number; max: number; scale: number };
 type Capsule = Vec & { t: number; blue: boolean };
 
 const SLOTS = ["SPEED", "MISSILE", "DOUBLE", "CANNON", "OPTION", "?"] as const;
-const STAGE_LEN = 3000;
 const groundY = (stage: number) => (stage === 1 ? H - 30 : H - 24);
 
 const KEYS: Record<string, string> = {
@@ -296,16 +295,16 @@ export class Game {
 
   spawn(dt: number) {
     if (this.bossOn) return;
-    if (this.scroll > STAGE_LEN) {
+    if (this.scroll > STAGE_LENGTH) {
       this.bossOn = true;
-      const hp = ([240, 320, 380, 480][this.stage] ?? 300) * this.diff.enemyHp;
+      const hp = bossHealth(this.stage, this.diff);
       this.mk("boss", W + 100, this.stage === 1 ? groundY(1) - 22 : H / 2, hp, 32, 20000, false);
       this.au.siren();
       return;
     }
     this.spawnT -= dt;
     if (this.spawnT > 0) return;
-    const prog = this.scroll / STAGE_LEN, st = this.stage, gy = groundY(st);
+    const prog = this.scroll / STAGE_LENGTH, st = this.stage, gy = groundY(st);
     this.spawnT = Math.max(34, 92 - prog * 30 - st * 6) * this.diff.spawn;
     const r = Math.random(), y = 40 + Math.random() * (gy - 100);
     const noZep = !this.enemies.some((e) => e.kind === "zeppelin");

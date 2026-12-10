@@ -2,6 +2,7 @@
 import { SHIPS, DIFFS, STAGES, UK, MEDIUM, SPECIAL_FRAMES, NUKE_FRAMES, enemyShotSpeed, armourAfterHit, type Ship, type Diff, type ShipId } from "./config";
 
 import { RENDER_SCALE, FIRE, METAL, drawCraft, impactProfile } from "./visuals";
+import { GameAudio } from "./audio";
 
 export const W = 480;
 export const H = 270;
@@ -27,117 +28,10 @@ const KEYS: Record<string, string> = {
 };
 
 const hash = (n: number) => { const s = Math.sin(n * 127.1) * 43758.5453; return s - Math.floor(s); };
-const N = (semi: number) => 440 * Math.pow(2, (semi - 9) / 12);
-
-// --- FM synth, Mega Drive flavoured, plus noise-based WW2 guns -----------------------
-class Audio {
-  ctx: AudioContext | null = null;
-  master: GainNode | null = null;
-  noiseBuf: AudioBuffer | null = null;
-  muted = false;
-  music = -1; step = 0; nextT = 0;
-  ensure() {
-    if (!this.ctx) {
-      this.ctx = new AudioContext(); this.master = this.ctx.createGain(); this.master.gain.value = 0.5; this.master.connect(this.ctx.destination);
-      const b = this.ctx.createBuffer(1, this.ctx.sampleRate, this.ctx.sampleRate), d = b.getChannelData(0);
-      for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
-      this.noiseBuf = b;
-    }
-    if (this.ctx.state === "suspended") void this.ctx.resume();
-  }
-  toggleMute() { this.muted = !this.muted; if (this.master) this.master.gain.value = this.muted ? 0 : 0.5; }
-  fm(freq: number, dur: number, ratio: number, index: number, vol: number, at = 0, slide = 0, wave: OscillatorType = "sine") {
-    const c = this.ctx, m = this.master; if (!c || !m) return;
-    const t = at || c.currentTime;
-    const car = c.createOscillator(), mod = c.createOscillator(), mg = c.createGain(), g = c.createGain();
-    car.type = wave; car.frequency.setValueAtTime(freq, t); mod.frequency.setValueAtTime(freq * ratio, t);
-    if (slide) { car.frequency.exponentialRampToValueAtTime(Math.max(20, freq + slide), t + dur); mod.frequency.exponentialRampToValueAtTime(Math.max(20, (freq + slide) * ratio), t + dur); }
-    mg.gain.setValueAtTime(freq * index, t); mg.gain.exponentialRampToValueAtTime(freq * index * 0.2 + 1, t + dur);
-    g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(vol, t + 0.005); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    mod.connect(mg).connect(car.frequency); car.connect(g).connect(m);
-    car.start(t); mod.start(t); car.stop(t + dur + 0.02); mod.stop(t + dur + 0.02);
-  }
-  // filtered noise burst with a sharp attack: the body of gunfire and explosions
-  burst(dur: number, vol: number, freq: number, type: BiquadFilterType = "lowpass", at = 0, q = 0.8) {
-    const c = this.ctx, m = this.master, buf = this.noiseBuf; if (!c || !m || !buf) return;
-    const t = at || c.currentTime;
-    const s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
-    f.type = type; f.frequency.value = freq; f.Q.value = q;
-    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    s.buffer = buf; s.connect(f).connect(g).connect(m); s.start(t, Math.random() * 0.8, dur + 0.02);
-  }
-  gun(id: ShipId, heavy: boolean) {
-    const t = this.ctx?.currentTime ?? 0, v = 0.6 + Math.random() * 0.25; // slight round-to-round variation
-    if (id === "uk") { this.burst(0.045, 0.32 * v, 2600, "bandpass", t, 1.2); this.burst(0.02, 0.2 * v, 6000, "highpass", t); this.fm(190, 0.035, 0.5, 3, 0.12 * v, t, -80); }
-    else if (id === "us") { this.burst(0.07, 0.4 * v, 1500, "bandpass", t, 1); this.burst(0.025, 0.18 * v, 5000, "highpass", t); this.fm(110, 0.06, 0.5, 4, 0.22 * v, t, -60); }
-    else { this.burst(0.16, 0.5 * v, 700, "lowpass", t); this.fm(70, 0.14, 0.5, 6, 0.35 * v, t, -40); this.burst(0.04, 0.2, 3000, "bandpass", t + 0.01); }
-    if (heavy) this.fm(60, 0.09, 0.5, 5, 0.2, t, -30);
-  }
-  lastHit = -1;
-  hit(boss = false, heavy = false) {
-    const t = this.ctx?.currentTime ?? 0;
-    if (t - this.lastHit < (boss ? 0.055 : 0.085)) return;
-    this.lastHit = t;
-    const profile = impactProfile(boss, heavy);
-    this.burst(profile.duration, boss ? 0.34 : 0.18, boss ? 1500 : 3800, "bandpass");
-    this.fm(profile.pitch, profile.duration, boss ? 2.73 : 1.41, boss ? 7 : 3, boss ? 0.22 : 0.1, t, -profile.pitch * 0.65);
-    if (boss) { this.burst(0.045, 0.2, 6500, "highpass", t); this.fm(880, 0.12, 1.47, 2, 0.08, t, -480); }
-  }
-  boom(big: boolean) { const t = this.ctx?.currentTime ?? 0; this.burst(big ? 1.3 : 0.45, big ? 0.9 : 0.5, big ? 600 : 1300, "lowpass", t); this.fm(big ? 55 : 120, big ? 0.9 : 0.3, 0.5, 8, 0.35, t, -40); }
-  nuke() { const t = this.ctx?.currentTime ?? 0; this.burst(2.6, 1, 400, "lowpass", t); this.fm(40, 2.4, 0.5, 10, 0.5, t, -20); this.burst(0.4, 0.6, 2000, "bandpass", t); }
-  capsule() { this.fm(N(24), 0.08, 2, 1.5, 0.12, 0); this.fm(N(31), 0.12, 2, 1.5, 0.12, (this.ctx?.currentTime ?? 0) + 0.07); }
-  power() { const t = this.ctx?.currentTime ?? 0; [12, 16, 19, 24].forEach((s, i) => this.fm(N(s + 12), 0.1, 1, 2, 0.12, t + i * 0.05, 0, "square")); }
-  menu() { this.fm(N(28), 0.06, 2, 1, 0.1, 0, 0, "square"); }
-  charge() { this.fm(160, 0.5, 0.5, 6, 0.3, 0, -100, "sawtooth"); this.burst(0.4, 0.4, 500); }
-  armour() { this.fm(420, 0.25, 1.41, 6, 0.2, 0, -250, "square"); this.burst(0.15, 0.3, 2500, "bandpass"); }
-  die() { this.burst(1.4, 0.8, 900); this.fm(400, 1.2, 1.41, 10, 0.25, 0, -360); }
-  siren() { const t = this.ctx?.currentTime ?? 0; this.fm(300, 1.4, 1, 0.5, 0.08, t, 300, "sawtooth"); this.fm(600, 1.4, 1, 0.5, 0.06, t + 1.4, -300, "sawtooth"); }
-
-  // music sequencer: 16th steps. 0-3 stages (U.N. Squadron style drive), 4 title march
-  songs: { bpm: number; bass: (number | null)[]; lead: (number | null)[]; kick: string; snare: string }[] = [
-    { bpm: 150, // London: heroic driving
-      bass: [-15, -15, -3, -15, -15, -3, -15, -8, -17, -17, -5, -17, -17, -5, -10, -12, -19, -19, -7, -19, -19, -7, -19, -12, -20, -20, -8, -20, -17, -15, -13, -12],
-      lead: [9, null, 12, null, 16, null, 14, 12, 14, null, 17, null, 21, null, 19, 17, 16, null, 14, null, 12, null, 14, 16, 17, null, 16, 14, 12, null, 11, null],
-      kick: "x...x...x...x...x...x...x...x.x.", snare: "....x.......x.......x.......x..x" },
-    { bpm: 132, // Norway: cold, brooding
-      bass: [-15, null, -15, -3, -15, null, -15, -8, -17, null, -17, -5, -17, null, -10, -12, -19, null, -19, -7, -19, null, -19, -12, -20, null, -20, -8, -17, null, -15, -13],
-      lead: [9, null, null, 12, null, 16, null, 14, 12, null, null, null, 9, null, 7, null, 5, null, null, 9, null, 12, null, 10, 8, null, 7, null, 4, null, null, null],
-      kick: "x.......x.......x.......x...x...", snare: "....x.......x.......x.......x..x" },
-    { bpm: 156, // Paris: fast pursuit
-      bass: [-12, -12, 0, -12, -12, 0, -12, -10, -12, -12, 0, -12, -9, -8, -7, -5, -14, -14, -2, -14, -14, -2, -14, -12, -15, -15, -3, -15, -13, -12, -10, -8],
-      lead: [12, null, 15, null, 17, null, 19, 17, 15, null, 12, null, 10, null, 12, null, 14, null, 17, null, 19, null, 22, 21, 19, null, 17, null, 15, 14, 12, null],
-      kick: "x..xx...x..xx...x..xx...x..x.xx.", snare: "....x.......x.......x.......xxxx" },
-    { bpm: 128, // Berlin: grim martial
-      bass: [-15, null, -8, null, -15, null, -8, null, -20, null, -13, null, -20, null, -13, null, -16, null, -9, null, -16, null, -9, null, -15, null, -10, null, -8, null, -4, null],
-      lead: [9, 9, 12, null, 16, 16, 15, 12, 11, null, 8, null, 4, null, 8, 11, 12, 12, 15, null, 16, 17, 20, null, 21, null, 17, 16, 15, null, 12, null],
-      kick: "x...x...x...x...x...x...x...x...", snare: "..x...xx..x...x...x...xx..x.xxxx" },
-    { bpm: 112, // title: slow war march
-      bass: [-15, null, null, null, -15, null, -10, null, -13, null, null, null, -13, null, -8, null, -17, null, null, null, -17, null, -12, null, -20, null, -15, null, -16, null, -20, null],
-      lead: [9, null, null, 9, 12, null, 16, null, 14, null, null, 12, 11, null, null, null, 12, null, null, 12, 16, null, 19, null, 17, null, 16, null, 15, null, null, null],
-      kick: "x.......x.......x.......x...x.x.", snare: "....x.xx....x.......x.xx....xxxx" },
-  ];
-  playSong(i: number) { if (this.music === i) return; this.music = i; this.step = 0; this.nextT = (this.ctx?.currentTime ?? 0) + 0.05; }
-  stopSong() { this.music = -1; }
-  tick() {
-    const c = this.ctx; const song = this.songs[this.music]; if (!c || !song) return;
-    const dt = 60 / song.bpm / 4;
-    if (this.nextT < c.currentTime - 0.2) this.nextT = c.currentTime;
-    while (this.nextT < c.currentTime + 0.12) {
-      const i = this.step % 32, t = this.nextT;
-      const b = song.bass[i]; if (b !== null && b !== undefined) this.fm(N(b), dt * 1.8, 1, 2.2, 0.15, t, 0, "sawtooth");
-      const l = song.lead[i]; if (l !== null && l !== undefined) { this.fm(N(l), dt * 2.6, 2, 1.2, 0.065, t, 0, "square"); this.fm(N(l) * 1.006, dt * 2.6, 3, 0.8, 0.04, t); }
-      if (song.kick[i] === "x") this.fm(140, 0.12, 0.5, 4, 0.33, t, -90);
-      if (song.snare[i] === "x") this.burst(0.12, 0.3, 4000, "highpass", t);
-      if (i % 2 === 0) this.burst(0.03, 0.06, 9000, "highpass", t);
-      this.step++; this.nextT += dt;
-    }
-  }
-}
-
 export class Game {
   ctx: CanvasRenderingContext2D;
   input = new Set<string>();
-  au = new Audio();
+  au = new GameAudio();
   state: "title" | "select" | "diff" | "intro" | "play" | "pause" | "over" | "win" = "title";
   shipSel = 0; diffSel = 1;
   ship: Ship = UK; diff: Diff = MEDIUM;
@@ -162,7 +56,7 @@ export class Game {
   }
 
   start() { window.addEventListener("keydown", this.kd); window.addEventListener("keyup", this.ku); this.last = performance.now(); this.raf = requestAnimationFrame(this.loop); }
-  stop() { cancelAnimationFrame(this.raf); window.removeEventListener("keydown", this.kd); window.removeEventListener("keyup", this.ku); this.au.stopSong(); }
+  stop() { cancelAnimationFrame(this.raf); window.removeEventListener("keydown", this.kd); window.removeEventListener("keyup", this.ku); this.au.dispose(); }
 
   kd = (e: KeyboardEvent) => {
     const k = KEYS[e.code]; if (!k) return;
@@ -245,7 +139,7 @@ export class Game {
   loop = (now: number) => {
     let dt = (now - this.last) / 16.667; this.last = now;
     if (dt > 3) dt = 3;
-    this.au.tick();
+    this.au.tick(this.state === "pause", this.bossOn);
     this.pollPad();
     if (this.state === "intro") { this.introT -= dt; this.time += dt; this.scroll += 1.1 * dt; if (this.introT <= 0) this.state = "play"; }
     else if (this.state === "play") this.update(dt);

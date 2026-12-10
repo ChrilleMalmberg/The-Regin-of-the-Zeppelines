@@ -35,3 +35,5 @@ use the editor.
 - Game engine is plain canvas + WebAudio FM synth in src/game/engine.ts with a fixed 480x270 simulation and 960x540 rendering resolution; no game libraries, and the pixel font is bundled in public/fonts so the desktop build works offline.
 
 - Detailed craft sprites and rendering palettes live in src/game/visuals.ts and are cached on a doubled pixel grid; resolution changes never alter simulation coordinates, collisions or weapon balance.
+
+- Audio is isolated in src/game/audio.ts; browser-only initialization, cached four-operator FM buffers and embedded Sega ADPCM source data keep the Windows game offline and avoid oscillator buildup. Original score data and decoder live in audio-score.ts with regression tests; do not copy the kit’s demonstration songs.

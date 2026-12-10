@@ -1,0 +1,159 @@
+import { type ShipId } from "./config";
+import { impactProfile } from "./visuals";
+import { decodeSegaPCM, renderFM, SCORES, scoreStep, type Instrument } from "./audio-score";
+import { SEGA_PCM } from "./sega-pcm";
+
+const hz = (midi: number) => 440 * 2 ** ((midi - 69) / 12);
+const N = (semi: number) => hz(semi + 60);
+type Drum = keyof typeof SEGA_PCM;
+
+// Browser-only initialization; imports are safe during SSR and desktop offline.
+export class GameAudio {
+  ctx: AudioContext | null = null;
+  master: GainNode | null = null;
+  private musicBus: GainNode | null = null;
+  private effectsBus: GainNode | null = null;
+  private noiseBuf: AudioBuffer | null = null;
+  private drums = new Map<Drum, AudioBuffer>();
+  private tones = new Map<string, AudioBuffer>();
+  private musicSources = new Set<AudioBufferSourceNode>();
+  muted = false;
+  music = -1;
+  step = 0;
+  nextT = 0;
+  private paused = false;
+  private boss = false;
+  private lastHit = -1;
+  private lastBoom = -1;
+
+  ensure() {
+    if (!this.ctx) {
+      const c = new AudioContext(); this.ctx = c;
+      const master = c.createGain(); this.master = master;
+      master.gain.value = this.muted ? 0 : 0.72;
+      const limiter = c.createDynamicsCompressor();
+      limiter.threshold.value = -12; limiter.knee.value = 9; limiter.ratio.value = 8;
+      limiter.attack.value = 0.003; limiter.release.value = 0.12;
+      master.connect(limiter).connect(c.destination);
+      this.musicBus = c.createGain(); this.musicBus.gain.value = 0.74; this.musicBus.connect(master);
+      this.effectsBus = c.createGain(); this.effectsBus.gain.value = 0.8; this.effectsBus.connect(master);
+      const b = c.createBuffer(1, c.sampleRate * 3, c.sampleRate), d = b.getChannelData(0);
+      let seed = 731;
+      for (let i = 0; i < d.length; i++) { seed = (seed * 1664525 + 1013904223) >>> 0; d[i] = seed / 2147483648 - 1; }
+      this.noiseBuf = b;
+      for (const name of Object.keys(SEGA_PCM) as Drum[]) {
+        const raw = atob(SEGA_PCM[name]);
+        const samples = decodeSegaPCM(Uint8Array.from(raw, char => char.charCodeAt(0)));
+        // Driver timing is host-dependent; 14 kHz is the chosen musical DAC rate.
+        const drum = c.createBuffer(1, samples.length, 14000);
+        const channel = drum.getChannelData(0);
+        let mean = 0; for (const value of samples) mean += value;
+        mean /= samples.length;
+        let peak = 0.01; for (const value of samples) peak = Math.max(peak, Math.abs(value - mean));
+        for (let i = 0; i < samples.length; i++) channel[i] = ((samples[i] ?? 0) - mean) / peak * Math.min(1, (samples.length - i) / 64);
+        this.drums.set(name, drum);
+      }
+    }
+    if (this.ctx.state === "suspended") void this.ctx.resume();
+  }
+  toggleMute() {
+    this.muted = !this.muted;
+    if (this.ctx && this.master) this.master.gain.setTargetAtTime(this.muted ? 0 : 0.72, this.ctx.currentTime, 0.015);
+  }
+  private playBuffer(buffer: AudioBuffer, time: number, volume: number, pan: number, musical: boolean, duration?: number) {
+    const c = this.ctx, bus = musical ? this.musicBus : this.effectsBus;
+    if (!c || !bus) return;
+    const source = c.createBufferSource(), gain = c.createGain(), stereo = c.createStereoPanner();
+    source.buffer = buffer; gain.gain.setValueAtTime(volume, time); stereo.pan.value = pan;
+    source.connect(gain).connect(stereo).connect(bus);
+    if (duration && duration < buffer.duration) { gain.gain.setValueAtTime(volume, time + Math.max(0, duration - 0.012)); gain.gain.linearRampToValueAtTime(0, time + duration); }
+    if (musical) this.musicSources.add(source);
+    source.onended = () => { this.musicSources.delete(source); source.disconnect(); gain.disconnect(); stereo.disconnect(); };
+    source.start(time); source.stop(time + Math.min(duration ?? buffer.duration, buffer.duration));
+  }
+  voice(instrument: Instrument, frequency: number, duration: number, volume: number, time: number, pan = 0, musical = false) {
+    const c = this.ctx; if (!c) return;
+    const key = `${instrument}:${frequency.toFixed(2)}:${duration.toFixed(3)}`;
+    let buffer = this.tones.get(key);
+    if (!buffer) {
+      const samples = renderFM(instrument, frequency, duration);
+      buffer = c.createBuffer(1, samples.length, 22050); buffer.getChannelData(0).set(samples);
+      if (this.tones.size >= 384) { const oldest = this.tones.keys().next().value; if (oldest) this.tones.delete(oldest); }
+      this.tones.set(key, buffer);
+    }
+    this.playBuffer(buffer, time, volume, pan, musical);
+  }
+  // Compatibility voice for existing enemy/charge cues, now sine FM only.
+  fm(freq: number, dur: number, ratio: number, index: number, vol: number, at = 0, slide = 0, _wave: OscillatorType = "sine") {
+    const c = this.ctx, m = this.effectsBus; if (!c || !m) return;
+    const t = at || c.currentTime, car = c.createOscillator(), mod = c.createOscillator(), mg = c.createGain(), g = c.createGain();
+    car.frequency.setValueAtTime(Math.max(20, freq), t); mod.frequency.setValueAtTime(Math.max(10, freq * ratio), t);
+    if (slide) { car.frequency.exponentialRampToValueAtTime(Math.max(20, freq + slide), t + dur); mod.frequency.exponentialRampToValueAtTime(Math.max(10, (freq + slide) * ratio), t + dur); }
+    mg.gain.setValueAtTime(freq * index, t); mg.gain.exponentialRampToValueAtTime(1, t + dur);
+    g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(vol, t + 0.003); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    mod.connect(mg).connect(car.frequency); car.connect(g).connect(m);
+    car.onended = () => { car.disconnect(); mod.disconnect(); mg.disconnect(); g.disconnect(); };
+    car.start(t); mod.start(t); car.stop(t + dur + 0.01); mod.stop(t + dur + 0.01);
+  }
+  burst(dur: number, vol: number, freq: number, type: BiquadFilterType = "lowpass", at = 0, q = 0.8) {
+    const c = this.ctx, m = this.effectsBus, buf = this.noiseBuf; if (!c || !m || !buf) return;
+    const t = at || c.currentTime, s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
+    f.type = type; f.frequency.setValueAtTime(freq, t); f.frequency.exponentialRampToValueAtTime(Math.max(70, freq * 0.28), t + dur); f.Q.value = q;
+    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    s.buffer = buf; s.connect(f).connect(g).connect(m);
+    s.onended = () => { s.disconnect(); f.disconnect(); g.disconnect(); };
+    s.start(t, Math.random() * 0.2, dur + 0.01);
+  }
+  gun(id: ShipId, heavy: boolean) {
+    const t = this.ctx?.currentTime ?? 0;
+    // Crisp PSG-like crack + FM cartridge body; different weight for each nation.
+    if (id === "uk") { this.burst(0.042, 0.18, 4800, "highpass", t); this.fm(620, 0.055, 2, 5, 0.19, t, -430); }
+    else if (id === "us") { this.burst(0.065, 0.22, 3300, "bandpass", t); this.fm(310, 0.09, 1.5, 7, 0.23, t, -230); }
+    else { this.burst(0.15, 0.32, 1500, "lowpass", t); this.fm(155, 0.16, 0.5, 9, 0.28, t, -110); this.fm(720, 0.045, 2.5, 3, 0.08, t); }
+    if (heavy) this.fm(1100, 0.11, 2, 8, 0.12, t, -800);
+  }
+  hit(boss = false, heavy = false) {
+    const t = this.ctx?.currentTime ?? 0;
+    if (t - this.lastHit < (boss ? 0.055 : 0.085)) return;
+    this.lastHit = t; const p = impactProfile(boss, heavy);
+    this.burst(p.duration, boss ? 0.3 : 0.14, boss ? 1900 : 4200, "bandpass", t, 2);
+    this.fm(p.pitch, p.duration, boss ? 2.73 : 1.41, boss ? 9 : 4, boss ? 0.25 : 0.13, t, -p.pitch * 0.65);
+    if (boss) { this.fm(1220, 0.12, 1.47, 4, 0.1, t, -740); this.burst(0.04, 0.17, 7000, "highpass", t); }
+  }
+  boom(big: boolean) {
+    const t = this.ctx?.currentTime ?? 0;
+    if (t - this.lastBoom < 0.045) return; this.lastBoom = t;
+    this.burst(big ? 1.1 : 0.35, big ? 0.65 : 0.36, big ? 1200 : 2200, "lowpass", t);
+    this.fm(big ? 95 : 180, big ? 0.75 : 0.22, 0.5, 12, big ? 0.42 : 0.25, t, big ? -65 : -130);
+    if (big) { this.burst(0.16, 0.28, 5800, "highpass", t); this.fm(58, 0.8, 1.4, 4, 0.2, t + 0.07, -30); }
+  }
+  nuke() { const t = this.ctx?.currentTime ?? 0; this.burst(2.6, 0.8, 1700, "lowpass", t); this.fm(80, 2.4, 0.5, 14, 0.48, t, -55); this.fm(1400, 0.7, 3, 6, 0.12, t, -1300); }
+  capsule() { const t = this.ctx?.currentTime ?? 0; this.voice("bell", N(24), 0.09, 0.22, t); this.voice("bell", N(31), 0.15, 0.17, t + 0.065); }
+  power() { const t = this.ctx?.currentTime ?? 0; [12, 16, 19, 24, 31].forEach((s, i) => this.voice("lead", N(s), 0.14, 0.17, t + i * 0.045, i % 2 ? 0.3 : -0.3)); }
+  menu() { this.voice("bell", N(28), 0.045, 0.14, this.ctx?.currentTime ?? 0); }
+  charge() { this.fm(220, 0.5, 0.5, 9, 0.3, 0, -160); this.burst(0.4, 0.35, 1500); }
+  armour() { this.fm(540, 0.22, 1.41, 8, 0.25, 0, -370); this.burst(0.15, 0.28, 3800, "bandpass"); }
+  die() { this.boom(true); this.fm(680, 1.2, 1.41, 12, 0.24, 0, -640); }
+  siren() { const t = this.ctx?.currentTime ?? 0; for (let i = 0; i < 4; i++) this.fm(i % 2 ? 660 : 330, 0.28, 1, 2.5, 0.11, t + i * 0.3, i % 2 ? -240 : 240); }
+
+  playSong(i: number) { if (this.music === i) return; this.stopSong(); this.music = i; this.step = 0; this.boss = false; this.nextT = (this.ctx?.currentTime ?? 0) + 0.05; }
+  private clearMusic() { for (const source of this.musicSources) { try { source.stop(); } catch { /* already ended */ } } this.musicSources.clear(); }
+  stopSong() { this.music = -1; this.clearMusic(); }
+  tick(paused = false, boss = false) {
+    const c = this.ctx, song = SCORES[this.music]; if (!c || !song) return;
+    if (paused !== this.paused) { this.paused = paused; this.clearMusic(); this.nextT = c.currentTime + 0.03; }
+    if (paused) return;
+    if (boss !== this.boss) { this.boss = boss; this.clearMusic(); this.step = 128; this.nextT = c.currentTime + 0.03; }
+    const dt = 60 / (song.bpm + (boss ? 12 : 0)) / 4;
+    if (this.nextT < c.currentTime - 0.2) this.nextT = c.currentTime;
+    while (this.nextT < c.currentTime + 0.12) {
+      for (const e of scoreStep(this.music, this.step, boss)) {
+        const time = this.nextT + e.delay;
+        if (e.instrument in SEGA_PCM) { const drum = this.drums.get(e.instrument as Drum); if (drum) this.playBuffer(drum, time, e.volume, e.pan, true, e.duration); }
+        else this.voice(e.instrument as Instrument, hz(e.note), e.duration, e.volume, time, e.pan, true);
+      }
+      this.step++; this.nextT += dt;
+    }
+  }
+  dispose() { this.stopSong(); const c = this.ctx; this.ctx = null; this.tones.clear(); this.drums.clear(); if (c) void c.close(); }
+}

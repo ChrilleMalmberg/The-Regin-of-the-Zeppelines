@@ -1,8 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { GUN_SOUNDS, hitSound, renderImpact } from "../game/audio-effects";
+import { GUN_SOUNDS, SHIP_CRASH, hitSound, renderImpact } from "../game/audio-effects";
 
 const energy = (samples: Float32Array) => samples.reduce((sum, n) => sum + n * n, 0) / 22050;
 describe("heavy arcade weapon sounds", () => {
+  it("gives player damage a deep metallic crash distinct from gunfire", () => {
+    expect(SHIP_CRASH.bodyHz).toBe(72); expect(SHIP_CRASH.metal).toBe(0.9);
+    expect(SHIP_CRASH.duration).toBe(0.6);
+    expect(energy(renderImpact(SHIP_CRASH))).toBeGreaterThan(energy(renderImpact(GUN_SOUNDS.uk)));
+  });
   it("gives every nation's gun a strong low-mid body rather than a thin pitched zap", () => {
     for (const profile of Object.values(GUN_SOUNDS)) {
       expect(profile.bodyHz).toBeLessThanOrEqual(155);

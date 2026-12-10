@@ -38,3 +38,5 @@ use the editor.
 
 - Audio is isolated in src/game/audio.ts; browser-only initialization, cached four-operator FM buffers and embedded Sega ADPCM source data keep the Windows game offline and avoid oscillator buildup. Original score data and decoder live in audio-score.ts with regression tests; do not copy the kit’s demonstration songs.
 - Weapon/impact profiles and deterministic PCM synthesis live in audio-effects.ts with energy/decay tests; cache these separately from music so effect changes cannot alter compositions.
+- Secondary targeting, cover collisions, capsule probability and halfway encounter rules live in combat.ts with concrete regression tests so combat balancing stays independent of drawing.
+- Pilot radio clips are bundled locally for offline play; music, effects and voice use separate gain buses with persisted player settings to prevent combat sounds burying music.

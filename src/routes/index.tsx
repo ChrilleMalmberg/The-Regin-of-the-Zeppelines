@@ -6,10 +6,10 @@ import { Game, W, H } from "../game/engine";
 export const Route = createFileRoute("/")({
   head: () => ({
     meta: [
-      { title: "The Reign of the Zeppelines" },
-      { name: "description", content: "A 16-bit style side-scrolling arcade shoot 'em up." },
-      { property: "og:title", content: "The Reign of the Zeppelines" },
-      { property: "og:description", content: "A 16-bit style side-scrolling arcade shoot 'em up." },
+      { title: "The Reign of the Zeppelines — v1.5" },
+      { name: "description", content: "A 16-bit WW2 arcade shooter with four campaigns, pilot radio chatter, destructible fortifications and homing missiles." },
+      { property: "og:title", content: "The Reign of the Zeppelines — v1.5" },
+      { property: "og:description", content: "Take Britain, America or Germany into four dieselpunk battles with minibosses and pilot radio chatter." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
@@ -33,6 +33,7 @@ function Index() {
         width={W * RENDER_SCALE}
         height={H * RENDER_SCALE}
         data-testid="game"
+        aria-label="The Reign of the Zeppelines arcade game"
         className="max-h-full max-w-full"
         style={{ imageRendering: "pixelated", width: "min(100vw, calc(100vh * 16 / 9))", aspectRatio: "16 / 9" }}
       />

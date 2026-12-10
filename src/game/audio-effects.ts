@@ -6,6 +6,8 @@ export const GUN_SOUNDS: Record<ShipId, ImpactSound> = {
   us: { duration: 0.21, bodyHz: 118, body: 1, crack: 0.86, metal: 0.2, decay: 0.052, gain: 0.66 },
   de: { duration: 0.31, bodyHz: 82, body: 1.12, crack: 0.92, metal: 0.23, decay: 0.079, gain: 0.73 },
 };
+export const SHIP_CRASH: ImpactSound = { duration: 0.6, bodyHz: 72, body: 1.25, crack: 1, metal: 0.9, decay: 0.14, gain: 0.85 };
+export const ENEMY_GUN: ImpactSound = { duration: 0.13, bodyHz: 190, body: 0.65, crack: 0.9, metal: 0.25, decay: 0.027, gain: 0.23 };
 export function hitSound(boss: boolean, heavy: boolean): ImpactSound {
   return boss
     ? { duration: heavy ? 0.52 : 0.38, bodyHz: heavy ? 65 : 88, body: heavy ? 1.25 : 1.1, crack: 0.9, metal: 0.68, decay: heavy ? 0.13 : 0.095, gain: heavy ? 0.8 : 0.72 }

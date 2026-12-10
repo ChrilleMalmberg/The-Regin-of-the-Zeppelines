@@ -3,13 +3,14 @@ import { SHIPS, DIFFS, STAGES, UK, MEDIUM, SPECIAL_FRAMES, NUKE_FRAMES, STAGE_LE
 
 import { RENDER_SCALE, FIRE, METAL, drawCraft, impactProfile } from "./visuals";
 import { GameAudio } from "./audio";
+import { SECONDARY_AMMO, HOMING_DAMAGE, MINIBOSS_AT, capsuleDrop, biggestTarget, steerMissile, overlapsObstacle, type Obstacle } from "./combat";
 
 export const W = 480;
 export const H = 270;
 
 type Vec = { x: number; y: number };
-type Bullet = Vec & { vx: number; vy: number; dmg: number; r: number; kind: "shot" | "laser" | "missile" | "charge" | "enemy"; color: string; dead: boolean; arc?: boolean; hits?: Set<Enemy> };
-type Kind = "plane" | "bomber" | "balloon" | "zeppelin" | "v2" | "flak" | "ship" | "boat" | "boss";
+type Bullet = Vec & { vx: number; vy: number; dmg: number; r: number; kind: "shot" | "laser" | "missile" | "charge" | "enemy" | "homing"; color: string; dead: boolean; arc?: boolean; hits?: Set<Enemy> };
+type Kind = "plane" | "bomber" | "balloon" | "zeppelin" | "v2" | "flak" | "ship" | "boat" | "boss" | "miniboss" | "tank";
 type Enemy = Vec & { kind: Kind; hp: number; maxHp: number; t: number; r: number; baseY: number; vx: number; vy: number; score: number; fire: number; drop: boolean; hitFlash?: number };
 type Particle = Vec & { vx: number; vy: number; life: number; max: number; color: string; size: number };
 type Blast = Vec & { life: number; max: number; scale: number };
@@ -23,7 +24,7 @@ const KEYS: Record<string, string> = {
   ArrowRight: "right", KeyD: "right", Space: "fire", KeyZ: "fire", KeyJ: "fire",
   KeyX: "power", KeyK: "power", ShiftLeft: "power", ShiftRight: "power",
   KeyC: "special", KeyL: "special", Backspace: "back",
-  KeyP: "pause", Escape: "pause", Enter: "start", KeyM: "mute",
+  KeyV: "secondary", KeyO: "settings", KeyP: "pause", Escape: "pause", Enter: "start", KeyM: "mute",
 };
 
 const hash = (n: number) => { const s = Math.sin(n * 127.1) * 43758.5453; return s - Math.floor(s); };
@@ -31,7 +32,11 @@ export class Game {
   ctx: CanvasRenderingContext2D;
   input = new Set<string>();
   au = new GameAudio();
-  state: "title" | "select" | "diff" | "intro" | "play" | "pause" | "over" | "win" = "title";
+  state: "title" | "select" | "diff" | "intro" | "play" | "pause" | "over" | "win" | "settings" = "title";
+  settingsReturn: "title" | "pause" = "title";
+  settingsSel = 0; titleSel = 0;
+  secondary = SECONDARY_AMMO; miniDone = false; miniOn = false; stageClearing = false;
+  obstacles: Obstacle[] = []; obstacleAt = 550; kills = 0; killTime = -999;
   shipSel = 0; diffSel = 1;
   ship: Ship = UK; diff: Diff = MEDIUM;
   player = { x: 70, y: H / 2, inv: 0, alive: true, respawn: 0 };
@@ -70,6 +75,20 @@ export class Game {
   press(k: string) {
     if (k === "mute") { this.au.toggleMute(); return; }
     const s = this.state;
+    if (k === "settings" && (s === "title" || s === "play" || s === "pause")) {
+      this.settingsReturn = s === "title" ? "title" : "pause"; this.state = "settings"; this.input.clear(); return;
+    }
+    if (s === "settings") {
+      if (k === "up") this.settingsSel = (this.settingsSel + 3) % 4;
+      if (k === "down") this.settingsSel = (this.settingsSel + 1) % 4;
+      const channel = (["music", "effects", "voice"] as const)[this.settingsSel];
+      if (channel && (k === "left" || k === "right")) { this.au.setLevel(channel, this.au.levels[channel] + (k === "right" ? 0.1 : -0.1)); this.au.menu(); }
+      if (k === "back" || k === "pause" || k === "settings" || ((k === "start" || k === "fire") && this.settingsSel === 3)) this.state = this.settingsReturn;
+      return;
+    }
+    if (s === "title" && (k === "up" || k === "down")) { this.titleSel = 1 - this.titleSel; this.au.menu(); return; }
+    if (s === "title" && this.titleSel === 1 && (k === "start" || k === "fire")) { this.settingsReturn = "title"; this.state = "settings"; this.au.ensure(); this.au.playSong(4); return; }
+    if (s === "pause" && (k === "fire" || k === "power")) { this.settingsReturn = "pause"; this.state = "settings"; return; }
     if (s === "title") { if (k === "start" || k === "fire") { this.state = "select"; this.au.menu(); this.au.playSong(4); } return; }
     if (s === "select") {
       if (k === "left" || k === "up") { this.shipSel = (this.shipSel + 2) % 3; this.au.menu(); }
@@ -90,6 +109,7 @@ export class Game {
     if (s !== "play") return;
     if (k === "power") this.activatePower();
     if (k === "special") this.activateSpecial();
+    if (k === "secondary") this.activateSecondary();
   }
 
   padPrev = new Set<string>();
@@ -107,7 +127,8 @@ export class Game {
       if (b(15) || ax > dz) now.add("right");
       if (b(0) || b(2) || b(7)) now.add("fire");
       if (b(1) || b(3)) now.add("power");
-      if (b(5) || b(4) || b(6)) now.add("special");
+      if (b(5)) now.add("special");
+      if (b(4) || b(6)) now.add("secondary");
       if (b(9)) now.add("start");
       if (b(8)) now.add("mute");
     }
@@ -131,6 +152,7 @@ export class Game {
     this.blasts = []; this.bullets = []; this.enemies = []; this.parts = []; this.caps = []; this.trail = [];
     this.player = { x: 70, y: H / 2, inv: 120, alive: true, respawn: 0 };
     this.hp = this.ship.hp; this.special = this.ship.charges; this.specialT = 0; this.nukeT = 0;
+    this.secondary = SECONDARY_AMMO; this.miniDone = false; this.miniOn = false; this.stageClearing = false; this.obstacles = []; this.obstacleAt = 550;
     this.scroll = 0; this.spawnT = 60; this.bossOn = false; this.input.clear();
     this.au.playSong(this.stage); if (this.stage === 0) this.au.siren();
   }
@@ -138,11 +160,11 @@ export class Game {
   loop = (now: number) => {
     let dt = (now - this.last) / 16.667; this.last = now;
     if (dt > 3) dt = 3;
-    this.au.tick(this.state === "pause", this.bossOn);
+    this.au.tick(this.state === "pause" || (this.state === "settings" && this.settingsReturn === "pause"), this.bossOn || this.miniOn);
     this.pollPad();
     if (this.state === "intro") { this.introT -= dt; this.time += dt; this.scroll += 1.1 * dt; if (this.introT <= 0) this.state = "play"; }
     else if (this.state === "play") this.update(dt);
-    else if (this.state !== "pause") { this.time += dt * 0.5; this.scroll += 0.6 * dt; }
+    else if (this.state !== "pause" && this.state !== "settings") { this.time += dt * 0.5; this.scroll += 0.6 * dt; }
     this.draw();
     this.raf = requestAnimationFrame(this.loop);
   };
@@ -151,7 +173,7 @@ export class Game {
   fury() { return this.ship.special === "fury" && this.specialT > 0; }
 
   update(dt: number) {
-    this.time += dt; this.scroll += (this.bossOn ? 0.4 : 1.1) * dt;
+    this.time += dt; this.scroll += (this.stageClearing || this.miniOn ? 0 : this.bossOn ? 0.4 : 1.1) * dt;
     const p = this.player, inp = this.input, gy = groundY(this.stage);
     if (this.shake > 0) this.shake -= dt; if (this.flash > 0) this.flash -= dt;
     if (this.specialT > 0) this.specialT -= dt;
@@ -192,8 +214,22 @@ export class Game {
     }
 
     this.spawn(dt);
+    if (!this.bossOn && !this.miniOn && !this.stageClearing && this.scroll > this.obstacleAt) {
+      const cover = Math.floor(this.obstacleAt / 550) % 2 === 0;
+      const top = !cover && Math.floor(this.obstacleAt / 550) % 4 === 1;
+      const h = cover ? 44 : 65 + this.stage * 5;
+      this.obstacles.push({ x: W + 20, y: top ? 22 : gy - h, w: cover ? 46 : 30, h, hp: cover ? 24 : 70, maxHp: cover ? 24 : 70, cover });
+      if (cover) this.mk(this.stage === 1 ? "flak" : "tank", W + 43, gy - 14, 18, 12, 700, false);
+      this.obstacleAt += 550;
+    }
+    for (const o of this.obstacles) o.x -= (this.miniOn || this.stageClearing ? 0 : 1.1) * dt;
+    this.obstacles = this.obstacles.filter(o => o.x + o.w > -20 && o.hp > 0);
 
     for (const b of this.bullets) {
+      if (b.kind === "homing") {
+        const v = steerMissile(b.x, b.y, b.vx, b.vy, biggestTarget(this.enemies), dt); b.vx = v.vx; b.vy = v.vy;
+        if (Math.random() < 0.5) this.parts.push({ x: b.x - b.vx, y: b.y - b.vy, vx: -b.vx * 0.1, vy: -b.vy * 0.1, life: 18, max: 18, color: "#bcc7cf", size: 2 });
+      }
       if (b.kind === "missile") {
         if (b.y >= gy - 4) { b.y = gy - 4; b.vy = 0; b.vx = 3.2; } else { b.vy = Math.min(3, b.vy + 0.15 * dt); }
       }
@@ -205,13 +241,16 @@ export class Game {
 
     for (const b of this.bullets) {
       if (b.kind === "enemy" || b.dead) continue;
+      const wall = this.obstacles.find(o => overlapsObstacle(b.x, b.y, b.r, o));
+      if (wall) { wall.hp -= b.dmg; b.dead = true; this.spark(b.x, b.y, false, b.kind === "homing"); this.au.hit(false, true); if (wall.hp <= 0) { this.explode(wall.x + wall.w / 2, wall.y + wall.h / 2, 1.8); this.au.boom(true); this.score += 250; } continue; }
       for (const e of this.enemies) {
-        if (e.hp <= 0 || b.hits?.has(e)) continue;
+        if (e.hp <= 0 || b.hits?.has(e) || this.obstacles.some(o => o.cover && overlapsObstacle(e.x, e.y, 0, o))) continue;
         const rx = b.kind === "laser" ? 14 : b.r;
         const ry = e.kind === "ship" || e.kind === "boss" ? e.r * 0.8 : e.r;
         if (Math.abs(b.x - e.x) < rx + e.r && Math.abs(b.y - e.y) < b.r + ry) {
           e.hp -= b.dmg; e.hitFlash = 6;
-          const boss = e.kind === "boss", heavy = b.kind === "charge" || b.kind === "missile";
+          const boss = e.kind === "boss" || e.kind === "miniboss", heavy = b.kind === "charge" || b.kind === "missile" || b.kind === "homing";
+          if (b.kind === "homing") { this.explode(b.x, b.y, 1.5); this.au.boom(true); }
           this.spark(b.x, b.y, boss, heavy);
           this.au.hit(boss, heavy);
           if (boss) { this.shake = Math.max(this.shake, heavy ? 5 : 2); }
@@ -230,6 +269,7 @@ export class Game {
         const big = e.kind === "zeppelin" || e.kind === "boss" || e.kind === "ship" || e.kind === "bomber";
         if (e.hp > 0 && Math.abs(e.x - p.x) < e.r + hr + 2 && Math.abs(e.y - p.y) < e.r * (big ? 0.55 : 1) + hr) { hit = true; if (!big) { e.hp = 0; this.kill(e); } }
       }
+      if (this.obstacles.some(o => overlapsObstacle(p.x, p.y, hr, o))) hit = true;
       if (hit) this.hurt();
     }
     for (const u of this.caps) {
@@ -259,7 +299,14 @@ export class Game {
     else if (s === "CANNON") { if (this.weapon !== "laser") this.weapon = "laser"; else ok = false; }
     else if (s === "OPTION") { if (this.options < 4) this.options++; else ok = false; }
     else { if (this.shield <= 0) this.shield = 5; else ok = false; }
-    if (ok) { this.cursor = -1; this.au.power(); }
+    if (ok) { this.cursor = -1; this.au.power(); this.au.say(s === "?" ? "shield" : s.toLowerCase(), true, 0.08); }
+  }
+
+  activateSecondary() {
+    if (this.secondary <= 0 || !this.player.alive) return;
+    this.secondary--;
+    this.bullets.push({ x: this.player.x + 18, y: this.player.y + 5, vx: 4.8, vy: 0, dmg: HOMING_DAMAGE, r: 5, kind: "homing", color: "#95f0ff", dead: false });
+    this.au.charge(); this.au.say("locked");
   }
 
   activateSpecial() {
@@ -294,7 +341,12 @@ export class Game {
   }
 
   spawn(dt: number) {
-    if (this.bossOn) return;
+    if (this.bossOn || this.miniOn || this.stageClearing) return;
+    if (!this.miniDone && this.scroll >= MINIBOSS_AT) {
+      this.miniDone = true; this.miniOn = true;
+      this.mk("miniboss", W + 45, 95, bossHealth(this.stage, this.diff) * 0.32, 38, 6000, false);
+      this.au.siren(); this.au.say("holy"); return;
+    }
     if (this.scroll > STAGE_LENGTH) {
       this.bossOn = true;
       const hp = bossHealth(this.stage, this.diff);
@@ -336,7 +388,7 @@ export class Game {
   }
   wave(kind: Kind, y: number, hp: number, n = 5) { for (let i = 0; i < n; i++) this.mk(kind, W + 20 + i * 24, y, hp, 8, 100, i === n - 1); }
   mk(kind: Kind, x: number, y: number, hp: number, r: number, score: number, drop: boolean) {
-    const h = kind === "boss" ? hp : Math.max(1, Math.round(hp * this.diff.enemyHp));
+    const h = (kind === "boss" || kind === "miniboss") ? hp : Math.max(1, Math.round(hp * this.diff.enemyHp));
     this.enemies.push({ kind, x, y, baseY: y, hp: h, maxHp: h, t: Math.random() * 6, r, vx: 0, vy: 0, score, fire: (60 + Math.random() * 80) * this.diff.fireDelay, drop });
   }
 
@@ -347,7 +399,7 @@ export class Game {
     if (e.kind === "plane") { e.x -= 2.3 * dt; e.y = e.baseY + Math.sin(e.t * 0.05) * 22 + (e.x < W * 0.5 ? (p.y - e.y) * 0.01 : 0); }
     else if (e.kind === "bomber") { e.x -= (e.x > W - 140 ? 1.2 : 0.55) * dt; e.y = e.baseY + Math.sin(e.t * 0.02) * 6; }
     else if (e.kind === "balloon") { e.x -= 1.1 * dt; e.y = e.baseY + Math.sin(e.t * 0.03) * 4; }
-    else if (e.kind === "flak" || e.kind === "ship") { e.x -= 1.1 * dt; e.y = e.baseY + (e.kind === "ship" ? Math.sin(e.t * 0.05) : 0); }
+    else if (e.kind === "flak" || e.kind === "ship" || e.kind === "tank") { e.x -= 1.1 * dt; e.y = e.baseY + (e.kind === "ship" ? Math.sin(e.t * 0.05) : 0); }
     else if (e.kind === "boat") { e.x -= 1.8 * dt; e.y = e.baseY + Math.sin(e.t * 0.2) * 0.6; if (Math.random() < 0.4) this.parts.push({ x: e.x + 10, y: e.y + 2, vx: 0.5, vy: -0.2, life: 14, max: 14, color: "#d8e8f0", size: 2 }); }
     else if (e.kind === "zeppelin") { if (e.x > W - 120) e.x -= 0.9 * dt; else e.x -= 0.25 * dt; e.y = e.baseY + Math.sin(e.t * 0.015) * 10; }
     else if (e.kind === "v2") {
@@ -355,6 +407,8 @@ export class Game {
       else { if (e.vx === 0) { const a = aim(), s = 2.4 * this.diff.bulletSpeed; e.vx = Math.cos(a) * s; e.vy = Math.sin(a) * s; this.au.fm(300, 0.3, 2, 3, 0.06, 0, 300); } e.x += e.vx * dt; e.y += e.vy * dt; }
       if (Math.random() < 0.6) this.parts.push({ x: e.x, y: e.y + (e.t < 80 ? 8 : 0), vx: (Math.random() - 0.5) * 0.4, vy: 0.4, life: 22, max: 22, color: Math.random() < 0.5 ? "#c8c8c8" : "#ffb347", size: 3 });
       return;
+    } else if (e.kind === "miniboss") {
+      e.x = Math.max(W - 95, e.x - dt); e.y = 112 + Math.sin(e.t * 0.02) * 45;
     } else { // boss
       if (e.x > W - (this.stage === 3 ? 120 : 100)) e.x -= 0.7 * dt;
       if (this.stage === 1) e.y = e.baseY + Math.sin(e.t * 0.04) * 1.5;
@@ -362,11 +416,15 @@ export class Game {
       if (this.stage === 1 && Math.random() < 0.3) this.parts.push({ x: e.x + 10, y: e.y - 40, vx: 0.6, vy: -0.6, life: 40, max: 40, color: "#3a3a3a", size: 4 });
     }
     e.fire -= dt;
-    if (e.fire > 0 || e.x > W - 4 || !p.alive || this.nukeT > 0) return;
+    if (e.fire > 0 || e.x > W - 4 || !p.alive || this.nukeT > 0 || this.obstacles.some(o => o.cover && overlapsObstacle(e.x, e.y, 0, o))) return;
+    this.au.enemyGun();
     const s = enemyShotSpeed(this.stage, this.diff), fd = this.diff.fireDelay;
     const shot = (a: number, c = "#ff6b3d", sp = s, ox = -e.r * 0.5, oy = 0) => this.bullets.push({ x: e.x + ox, y: e.y + oy, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, dmg: 1, r: 3, kind: "enemy", color: c, dead: false });
     const flak = (ox: number, oy: number) => { const a = -Math.PI / 2 - 0.4 - Math.random() * 0.6; this.bullets.push({ x: e.x + ox, y: e.y + oy, vx: Math.cos(a) * s * 1.8, vy: Math.sin(a) * s * 1.8, dmg: 1, r: 3, kind: "enemy", color: "#ffd23d", dead: false, arc: true }); };
-    if (e.kind === "boss") {
+    if (e.kind === "miniboss") {
+      for (let i = -1; i <= 1; i++) shot(aim() + i * 0.22, "#70e4ea");
+      e.fire = 85 * fd;
+    } else if (e.kind === "boss") {
       const phase = Math.floor(e.t / 240) % 3, a = aim();
       if (this.stage === 1) { if (phase === 2) for (let i = 0; i < 4; i++) flak(-40 + i * 24, -24); else for (let i = 0; i < 3; i++) shot(a + (i - 1) * 0.14, "#ff3d3d", s * 1.2, -50, -18); }
       else if (phase === 0) for (let i = -2; i <= 2; i++) shot(Math.PI + i * 0.22);
@@ -376,7 +434,7 @@ export class Game {
       if (this.stage === 2 && Math.random() < 0.25) this.wave("plane", e.y, 2, 3);
       e.fire = (e.hp < e.maxHp / 2 ? 42 : 60) * fd;
     } else if (e.kind === "zeppelin") { for (let i = 0; i < 3; i++) shot(aim() + (i - 1) * 0.25); e.fire = 95 * fd; }
-    else if (e.kind === "flak") { flak(0, -8); e.fire = 80 * fd; this.au.burst(0.08, 0.1, 900); }
+    else if (e.kind === "flak" || e.kind === "tank") { flak(0, -8); e.fire = 80 * fd; this.au.burst(0.08, 0.1, 900); }
     else if (e.kind === "ship") { flak(-10, -14); flak(10, -14); e.fire = 110 * fd; this.au.burst(0.1, 0.12, 700); }
     else if (e.kind === "balloon") e.fire = 9999;
     else if (e.kind === "plane") { if (Math.random() < 0.25) shot(aim()); e.fire = 120 * fd; }
@@ -385,6 +443,10 @@ export class Game {
 
   kill(e: Enemy) {
     this.score += e.score;
+    this.kills = this.time - this.killTime < 180 ? this.kills + 1 : 1; this.killTime = this.time;
+    if (e.kind === "boss" || e.kind === "miniboss") this.au.say("bigdown", true);
+    else if (this.kills >= 3) { this.au.say((["yeah", "alright", "fuck", "holy"] as const)[Math.floor(Math.random() * 4)] ?? "yeah"); this.kills = 0; }
+    else if (Math.random() < 0.15) this.au.say("down");
     if (this.score > this.hi) { this.hi = this.score; localStorage.setItem("starlance-hi", String(this.hi)); }
     const big = e.kind === "boss" || e.kind === "zeppelin" || e.kind === "ship" || e.kind === "bomber";
     this.explode(e.x, e.y, big ? 3 : 1);
@@ -396,8 +458,10 @@ export class Game {
     }, i * 95);
     if (this.nukeT <= 0 || Math.random() < 0.15) this.au.boom(big);
     if (big) this.shake = e.kind === "boss" ? 34 : 10;
-    if (this.nukeT <= 0 && (e.drop || (e.kind !== "boss" && Math.random() < 0.05))) this.caps.push({ x: e.x, y: Math.min(e.y, groundY(this.stage) - 12), t: 0, blue: Math.random() < 0.08 });
+    if (this.nukeT <= 0 && e.kind !== "boss" && e.kind !== "miniboss" && capsuleDrop(e.drop, Math.random())) this.caps.push({ x: e.x, y: Math.min(e.y, groundY(this.stage) - 12), t: 0, blue: Math.random() < 0.08 });
+    if (e.kind === "miniboss") { this.miniOn = false; this.flash = 15; this.bullets = this.bullets.filter(b => b.kind !== "enemy"); }
     if (e.kind === "boss") {
+      this.stageClearing = true;
       this.bossOn = false; this.flash = 25; this.bullets = this.bullets.filter((b) => b.kind !== "enemy");
       this.enemies = this.enemies.filter((o) => o !== e);
       this.au.stopSong();
@@ -413,6 +477,7 @@ export class Game {
     const p = this.player;
     if (this.shield > 0) { this.shield--; p.inv = 50; this.au.fm(500, 0.2, 1.5, 3, 0.15, 0, -200); return; }
     this.hp = armourAfterHit(this.hp, false);
+    this.au.crash(); this.au.say("warning", true, 0.22);
     if (this.hp > 0) { p.inv = 90; this.shake = 8; this.au.armour(); this.spark(p.x, p.y); this.explode(p.x, p.y, 0.5); return; }
     this.explode(p.x, p.y, 2); this.au.die(); this.shake = 20;
     p.alive = false; p.respawn = 110; this.lives--; this.charge = 0; this.specialT = 0;
@@ -460,12 +525,13 @@ export class Game {
     c.save(); c.scale(RENDER_SCALE, RENDER_SCALE);
     c.save();
     if (this.shake > 0) c.translate(Math.round((Math.random() - 0.5) * this.shake * 0.5), Math.round((Math.random() - 0.5) * this.shake * 0.5));
-    const menu = this.state === "title" || this.state === "select" || this.state === "diff";
+    const menu = this.state === "title" || this.state === "select" || this.state === "diff" || (this.state === "settings" && this.settingsReturn === "title");
     if (menu) this.bgWall(c);
     else {
       [this.bgLondon, this.bgNorway, this.bgParis, this.bgBerlin][this.stage]?.call(this, c);
       for (const u of this.caps) this.drawCapsule(c, u);
       for (const e of this.enemies) this.drawEnemy(c, e);
+      for (const o of this.obstacles) this.drawObstacle(c, o);
       for (const b of this.bullets) this.drawBullet(c, b);
       this.drawPlayer(c);
       for (const q of this.parts) { c.globalAlpha = Math.max(0, Math.min(1, q.life / q.max * 1.5)); c.fillStyle = q.color; c.fillRect(Math.round(q.x), Math.round(q.y), q.size, q.size); }
@@ -666,6 +732,18 @@ export class Game {
     c.globalAlpha = 1;
   }
 
+  drawObstacle(c: CanvasRenderingContext2D, o: Obstacle) {
+    c.save(); c.translate(Math.round(o.x), o.y);
+    c.fillStyle = "#242833"; c.fillRect(-1, -1, o.w + 2, o.h + 2);
+    for (let row = 0; row < o.h; row += 8) for (let col = -((row / 8) % 2) * 8; col < o.w; col += 16) {
+      c.fillStyle = row % 16 ? "#626b77" : "#78828b"; c.fillRect(Math.max(0, col), row, Math.min(15, o.w - Math.max(0, col)), Math.min(7, o.h - row));
+      c.fillStyle = "#a3adb2"; c.fillRect(Math.max(0, col), row, Math.min(15, o.w - Math.max(0, col)), 1);
+    }
+    if (o.cover) for (let x = 0; x < o.w; x += 12) { c.fillStyle = "#99a1a4"; c.fillRect(x, -5, 7, 5); }
+    if (o.hp < o.maxHp) { c.strokeStyle = "#202630"; c.beginPath(); c.moveTo(8, 3); c.lineTo(18, 12); c.lineTo(12, 22); c.lineTo(25, o.h - 2); c.stroke(); }
+    c.restore();
+  }
+
   drawCapsule(c: CanvasRenderingContext2D, u: Capsule) {
     const bob = Math.round(Math.sin(u.t * 0.12) * 2), x = Math.round(u.x), y = Math.round(u.y) + bob;
     c.fillStyle = "#2a2018"; c.fillRect(x - 7, y - 5, 14, 10);
@@ -676,14 +754,25 @@ export class Game {
 
   drawBullet(c: CanvasRenderingContext2D, b: Bullet) {
     const x = Math.round(b.x), y = Math.round(b.y);
-    if (b.kind === "enemy") { c.fillStyle = "#200"; c.fillRect(x - 3, y - 3, 6, 6); c.fillStyle = b.color; c.fillRect(x - 2, y - 2, 4, 4); c.fillStyle = "#fff"; c.fillRect(x - 1, y - 1, 2, 2); return; }
+    if (b.kind === "enemy") {
+      c.save(); c.translate(x, y); c.rotate(Math.atan2(b.vy, b.vx));
+      c.fillStyle = "#592732"; c.fillRect(-7, -2, 10, 4); c.fillStyle = b.color; c.fillRect(-5, -1, 8, 2);
+      c.fillStyle = "#fff5b0"; c.fillRect(0, -1, 3, 2); c.fillStyle = "#e0573c"; c.fillRect(-9, 0, 2, 1); c.restore(); return;
+    }
+    if (b.kind === "homing") {
+      c.save(); c.translate(x, y); c.rotate(Math.atan2(b.vy, b.vx));
+      c.fillStyle = "#18252f"; c.fillRect(-8, -3, 15, 6); c.fillStyle = "#bfdee2"; c.fillRect(-6, -2, 11, 4);
+      c.fillStyle = "#fa6251"; c.fillRect(4, -1, 4, 2); c.fillStyle = "#91f0ff"; c.fillRect(-12, -1, 5, 2);
+      c.fillStyle = "#fffacb"; c.fillRect(-10, 0, 3, 1); c.restore(); return;
+    }
     if (b.kind === "laser") { c.fillStyle = "#a04010"; c.fillRect(x - 10, y - 2, 18, 4); c.fillStyle = b.color; c.fillRect(x - 8, y - 1, 16, 2); c.fillStyle = "#fff"; c.fillRect(x + 4, y - 1, 4, 2); return; }
     if (b.kind === "missile") { c.fillStyle = "#5a5a50"; c.fillRect(x - 5, y - 1, 9, 3); c.fillStyle = "#303030"; c.fillRect(x + 3, y - 1, 2, 3); c.fillStyle = Math.random() < 0.5 ? "#ffe66d" : "#ff7a1a"; c.fillRect(x - 8, y, 3, 1); return; }
     if (b.kind === "charge") { const r = b.r + Math.sin(this.time) * 2; c.fillStyle = "#ff6b3d"; c.beginPath(); c.arc(x, y, r, 0, 7); c.fill(); c.fillStyle = b.color; c.beginPath(); c.arc(x + 2, y, r * 0.7, 0, 7); c.fill(); c.fillStyle = "#fff"; c.beginPath(); c.arc(x + 3, y, r * 0.35, 0, 7); c.fill(); return; }
     // tracer round
-    const dir = b.vx < 0 ? -1 : 1;
-    c.fillStyle = "rgba(255,200,80,0.5)"; c.fillRect(x - 7 * dir - (dir < 0 ? 0 : 0), y, 7, 1);
-    c.fillStyle = b.color; c.fillRect(x - 2, y - (b.r > 3 ? 1 : 0), 5, b.r > 3 ? 3 : 2);
+    c.save(); c.translate(x, y); c.rotate(Math.atan2(b.vy, b.vx));
+    c.fillStyle = "#96302c"; c.fillRect(-11, -2, 14, 4);
+    c.fillStyle = b.color; c.fillRect(-8, -1, 12, 2); c.fillStyle = "#fffbe0"; c.fillRect(1, -1, 4, 2);
+    c.fillStyle = "#ef763e"; c.fillRect(-14, 0, 3, 1); c.restore();
   }
 
   // player crafts, facing right
@@ -719,6 +808,15 @@ export class Game {
       this.damageDetail(c, e, x, y);
       if (e.kind !== "plane") this.hpBar(c, e, x - 24, y - 24, 48);
       return;
+    }
+    if (e.kind === "miniboss") {
+      c.save(); c.translate(x, y); c.scale(1.5, 1.5); drawCraft(c, this.stage === 1 || this.stage === 3 ? "de" : "us", 0, 0, e.t, true, true); c.restore();
+      this.damageDetail(c, e, x, y); c.fillStyle = "#271d28"; c.fillRect(150, 24, 180, 5); c.fillStyle = "#6de0d6"; c.fillRect(150, 24, 180 * Math.max(0, e.hp / e.maxHp), 5);
+      this.text(c, "MID-STAGE ACE", W / 2, 38, 6, "#8aefeb", "center"); return;
+    }
+    if (e.kind === "tank") {
+      R(-16, 2, 32, 10, "#18232b"); R(-13, 0, 26, 8, "#708267"); R(-7, -7, 15, 8, "#99a080"); R(-17, -5, 13, 2, "#c6c8ac");
+      for (let i = -11; i <= 11; i += 6) R(i, 7, 4, 3, "#acb4ae"); return;
     }
     switch (e.kind) {
       case "balloon": { // barrage balloon with cable
@@ -847,15 +945,31 @@ export class Game {
 
   drawHud(c: CanvasRenderingContext2D) {
     const blink = Math.floor(performance.now() / 500) % 2 === 0;
+    if (this.state === "settings") {
+      c.fillStyle = "rgba(12,16,23,0.94)"; c.fillRect(85, 32, 310, 207);
+      this.text(c, "OPTIONS", W / 2, 60, 14, "#ffcf60", "center");
+      const channels = ["music", "effects", "voice"] as const;
+      channels.forEach((channel, i) => {
+        const yy = 92 + i * 34, selected = this.settingsSel === i;
+        this.text(c, (selected ? "> " : "  ") + channel.toUpperCase(), 105, yy, 8, selected ? "#fff4cb" : "#9aaeb4");
+        c.fillStyle = "#28343f"; c.fillRect(205, yy - 7, 110, 8);
+        c.fillStyle = selected ? "#d8b755" : "#68ada8"; c.fillRect(205, yy - 7, 110 * this.au.levels[channel], 8);
+        this.text(c, `${Math.round(this.au.levels[channel] * 100)}%`, 370, yy, 7, "#fff4cb", "right");
+      });
+      this.text(c, (this.settingsSel === 3 ? "> " : "") + "BACK", W / 2, 207, 9, "#ffcf60", "center");
+      return;
+    }
     if (this.state === "title") {
       c.fillStyle = "rgba(0,0,0,0.55)"; c.fillRect(70, 52, W - 140, 60);
       this.drawTitle(c, 74);
       this.drawShip(c, "de", W / 2, 134, this.time);
-      if (blink) this.text(c, "PRESS START", W / 2, 166, 10, "#ffe66d", "center");
+      this.text(c, this.titleSel === 0 ? "> START" : "START", W / 2, 157, 9, this.titleSel === 0 ? "#ffe66d" : "#9aaeb4", "center");
+      this.text(c, this.titleSel === 1 ? "> OPTIONS" : "OPTIONS", W / 2, 174, 8, this.titleSel === 1 ? "#ffe66d" : "#9aaeb4", "center");
+      this.text(c, "v1.5", W - 10, 258, 6, "#9aaeb4", "right");
       c.fillStyle = "rgba(0,0,0,0.6)"; c.fillRect(70, 180, W - 140, 64);
       this.text(c, "MOVE ARROWS/WASD/STICK   FIRE SPACE/Z/A", W / 2, 194, 6, "#c8c0b0", "center");
-      this.text(c, "POWER-UP X/SHIFT/B   SPECIAL C/RB", W / 2, 208, 6, "#c8c0b0", "center");
-      this.text(c, "PAUSE P/START  MUTE M  FULLSCREEN F11", W / 2, 222, 6, "#c8c0b0", "center");
+      this.text(c, "POWER X/B   SPECIAL C/RB   HOMING V/LB", W / 2, 208, 6, "#c8c0b0", "center");
+      this.text(c, "PAUSE P/START   OPTIONS O   MUTE M", W / 2, 222, 6, "#c8c0b0", "center");
       this.text(c, `HI ${String(this.hi).padStart(8, "0")}`, W / 2, 238, 7, "#ffcf60", "center");
       return;
     }
@@ -909,6 +1023,7 @@ export class Game {
     this.text(c, this.ship.special === "nuke" ? "NUKE" : "SPC", sx, 11, 6, "#ffcf60");
     if (this.specialT > 0) { c.fillStyle = "#200"; c.fillRect(sx + 28, 5, 40, 5); c.fillStyle = "#ffcf60"; c.fillRect(sx + 28, 5, 40 * (this.specialT / SPECIAL_FRAMES), 5); }
     else for (let i = 0; i < this.special; i++) { c.fillStyle = "#ffcf60"; c.beginPath(); c.arc(sx + 32 + i * 9, 7, 3, 0, 7); c.fill(); }
+    this.text(c, `HOMING ${this.secondary}`, 8, H - 17, 6, "#8aefeb");
     // Gradius power bar
     const bw = 54, bx = W / 2 - (bw * SLOTS.length) / 2, by = H - 12;
     SLOTS.forEach((s, i) => {
@@ -926,7 +1041,7 @@ export class Game {
       this.text(c, st?.name ?? "", W / 2, H / 2 + 4, 9, "#fff", "center");
       this.text(c, st?.sub ?? "", W / 2, H / 2 + 16, 6, "#a0a0a0", "center");
     }
-    if (this.state === "pause") this.text(c, "PAUSE", W / 2, H / 2, 16, "#fff", "center");
+    if (this.state === "pause") { this.text(c, "PAUSE", W / 2, H / 2, 16, "#fff", "center"); this.text(c, "OPTIONS", W / 2, H / 2 + 22, 8, "#ffcf60", "center"); }
     if (this.state === "over") {
       this.text(c, "GAME OVER", W / 2, H / 2 - 10, 20, "#c02020", "center");
       if (blink) this.text(c, "PRESS START", W / 2, H / 2 + 20, 8, "#ffe66d", "center");

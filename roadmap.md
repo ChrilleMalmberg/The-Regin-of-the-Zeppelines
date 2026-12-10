@@ -1,4 +1,6 @@
-# Windows audio and balance release
-- [x] Double stage length and boss health, with regression tests.
-- [x] Package the latest music and heavier effects for Windows.
-- [x] Verify the packaged game offline and inspect the download archive.
+# v1.5 combat update
+- [x] Add crash, pickup, upgrade and pilot radio voices with audio options.
+- [x] Reduce capsule drops and redesign retro projectiles.
+- [x] Add destructible cover, obstacles and ground forces.
+- [x] Add halfway minibosses and three homing missiles per aircraft.
+- [x] Test combat rules and verify keyboard/controller gameplay.

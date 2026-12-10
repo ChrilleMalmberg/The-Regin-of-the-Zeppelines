@@ -1,11 +1,11 @@
 {
   "version": 1,
-  "asset_id": "4be22a25-e39e-43ab-ab5d-e8e6bdb42aef",
+  "asset_id": "d9a1e1d3-53ff-4954-b1ce-500f193677ae",
   "project_id": "3224dd86-cf11-4c0e-804b-bab59d41e0f5",
-  "url": "/__l5e/assets-v1/4be22a25-e39e-43ab-ab5d-e8e6bdb42aef/pilot-de-warning.wav",
-  "r2_key": "a/v1/3224dd86-cf11-4c0e-804b-bab59d41e0f5/4be22a25-e39e-43ab-ab5d-e8e6bdb42aef/pilot-de-warning.wav",
+  "url": "/__l5e/assets-v1/d9a1e1d3-53ff-4954-b1ce-500f193677ae/pilot-de-warning.wav",
+  "r2_key": "a/v1/3224dd86-cf11-4c0e-804b-bab59d41e0f5/d9a1e1d3-53ff-4954-b1ce-500f193677ae/pilot-de-warning.wav",
   "original_filename": "pilot-de-warning.wav",
-  "size": 53604,
+  "size": 103288,
   "content_type": "audio/wav",
-  "created_at": "2026-12-10T08:26:02Z"
+  "created_at": "2026-12-10T08:44:38Z"
 }

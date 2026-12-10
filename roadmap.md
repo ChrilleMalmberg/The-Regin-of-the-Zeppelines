@@ -5,4 +5,5 @@
 - [x] Record British, Texan and German pilot voices, including all new radio phrases.
 - [x] Create and verify the Mega Drive-style 1941 anthem march with sung historical lyrics.
 - [x] Verify combat, national voices, title playback and boss specials in the browser.
-- [ ] Package and verify the offline Windows v1.6 download.
+- [ ] Replace the German pilot with a deeper German-only voice, requested phrases and evil laughter.
+- [ ] Verify the new German voice in gameplay and package the offline Windows v1.6 download.

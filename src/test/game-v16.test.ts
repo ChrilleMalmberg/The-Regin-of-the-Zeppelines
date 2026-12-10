@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { BOSS_SPECIALS, STAGE_LENGTH } from "../game/config";
 import { DIRECT_UPGRADES, HOMING_BLAST_RADIUS, HOMING_DAMAGE, HOMING_SPLASH_DAMAGE, MINIBOSS_AT, capsuleDrop, dropKind } from "../game/combat";
 import { HOMING_EXPLOSION, HOMING_LAUNCH, SHIP_CRASH, renderImpact } from "../game/audio-effects";
-import { PILOT_ACCENTS, PILOT_LINES, PILOT_SHIPS } from "../game/voices";
+import { GERMAN_PILOT_LINES, PILOT_ACCENTS, PILOT_LINES, PILOT_SHIPS } from "../game/voices";
 
 const energy = (samples: Float32Array) => samples.reduce((sum, n) => sum + n * n, 0);
 describe("v1.6 combat rules", () => {
@@ -32,9 +32,14 @@ describe("v1.6 combat rules", () => {
     expect(energy(renderImpact(HOMING_EXPLOSION))).toBeGreaterThan(energy(renderImpact(SHIP_CRASH)));
     expect(Math.max(...renderImpact(HOMING_EXPLOSION).map(Math.abs))).toBeLessThan(1);
   });
-  it("provides 22 lines in British, Texas and German national pilot voices", () => {
-    expect(PILOT_SHIPS).toEqual(["uk", "us", "de"]); expect(PILOT_LINES).toHaveLength(22);
-    expect(PILOT_LINES.slice(-7)).toEqual(["goddamn", "cowdung", "noway", "yesway", "yeehaa", "ohno", "fuckyeah"]);
+  it("provides national pilot voices plus the German-only zeppelin overhaul", () => {
+    expect(PILOT_SHIPS).toEqual(["uk", "us", "de"]); expect(PILOT_LINES).toHaveLength(31);
+    expect(PILOT_LINES.slice(-9)).toEqual(["teufel", "schweinehund", "schwachsinnige", "nein", "fuehrer", "runterholen", "hilfe", "reich", "laugh"]);
     expect(PILOT_ACCENTS).toEqual({ uk: "British", us: "Texas", de: "German" });
+    expect(GERMAN_PILOT_LINES.warning).toBe("Achtung! Treffer!");
+    expect(GERMAN_PILOT_LINES.pickup).toBe("Aufrüstung!");
+    expect(GERMAN_PILOT_LINES.teufel).toBe("Geh zum Teufel!");
+    expect(GERMAN_PILOT_LINES.fuehrer).toBe("Für den Führer!");
+    expect(GERMAN_PILOT_LINES.reich).toBe("Alles für das Reich!");
   });
 });

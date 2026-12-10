@@ -329,7 +329,7 @@ export class Game {
     else if (s === "OPTION") { if (this.options < 4) this.options++; else ok = false; }
     else { if (this.shield <= 0) this.shield = 5; else ok = false; }
     if (ok) { this.cursor = -1; this.au.power(); this.au.say(s === "?" ? "shield" : s.toLowerCase(), true, 0.08); }
-    else this.au.say("noway");
+    else this.au.say(this.ship.id === "de" ? "nein" : "noway");
   }
 
   activateSecondary() {
@@ -353,7 +353,7 @@ export class Game {
     if (this.special <= 0 || !this.player.alive || this.specialT > 0 || this.nukeT > 0) return;
     this.special--;
     if (this.ship.special === "nuke") {
-      this.nukeT = NUKE_FRAMES; this.flash = 30; this.shake = 40; this.au.nuke(); this.au.say("fuckyeah", true, 0.15);
+      this.nukeT = NUKE_FRAMES; this.flash = 30; this.shake = 40; this.au.nuke(); this.au.say("reich", true, 0.15);
       for (const e of this.enemies) if (e.kind === "boss") { e.hp -= e.maxHp * 0.12; if (e.hp <= 0) this.kill(e); }
     } else { this.specialT = SPECIAL_FRAMES; this.au.power(); this.au.siren(); this.au.say(this.ship.id === "us" ? "yeehaa" : "yesway", true, 0.15); }
   }
@@ -516,8 +516,13 @@ export class Game {
   kill(e: Enemy) {
     this.score += e.score;
     this.kills = this.time - this.killTime < 180 ? this.kills + 1 : 1; this.killTime = this.time;
-    if (e.kind === "boss" || e.kind === "miniboss") this.au.say("bigdown", true);
-    else if (this.kills >= 3) { this.au.say((["yeah", "alright", "fuck", "holy", "goddamn", "cowdung", "noway", "yesway", "yeehaa", "ohno", "fuckyeah"] as const)[Math.floor(Math.random() * 11)] ?? "yeah"); this.kills = 0; }
+    if (e.kind === "boss" || e.kind === "miniboss") this.au.say(this.ship.id === "de" ? "laugh" : "bigdown", true);
+    else if (this.kills >= 3) {
+      const german = ["teufel", "schweinehund", "schwachsinnige", "nein", "fuehrer", "runterholen", "reich", "laugh", "fuckyeah"];
+      const international = ["yeah", "alright", "fuck", "holy", "goddamn", "cowdung", "noway", "yesway", "yeehaa", "ohno", "fuckyeah"];
+      const lines = this.ship.id === "de" ? german : international;
+      this.au.say(lines[Math.floor(Math.random() * lines.length)] ?? "yeah"); this.kills = 0;
+    }
     else if (Math.random() < 0.15) this.au.say("down");
     if (this.score > this.hi) { this.hi = this.score; localStorage.setItem("starlance-hi", String(this.hi)); }
     const big = e.kind === "boss" || e.kind === "zeppelin" || e.kind === "ship" || e.kind === "bomber";
@@ -549,7 +554,7 @@ export class Game {
     const p = this.player;
     if (this.shield > 0) { this.shield--; p.inv = 50; this.au.fm(500, 0.2, 1.5, 3, 0.15, 0, -200); return; }
     this.hp = armourAfterHit(this.hp, false);
-    this.au.crash(); this.au.say("warning", true, 0.22);
+    this.au.crash(); this.au.say(this.ship.id === "de" && this.hp === 1 ? "hilfe" : "warning", true, 0.22);
     if (this.hp > 0) { p.inv = 90; this.shake = 8; this.au.armour(); this.spark(p.x, p.y); this.explode(p.x, p.y, 0.5); return; }
     this.explode(p.x, p.y, 2); this.au.die(); this.shake = 20;
     p.alive = false; p.respawn = 110; this.lives--; this.charge = 0; this.specialT = 0;

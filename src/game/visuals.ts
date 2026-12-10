@@ -27,13 +27,15 @@ function artwork(id: ShipId, enemy: boolean, large: boolean) {
   };
   if (id === 'de') {
     const rx = large ? 46 : 24, ry = large ? 15 : 8;
-    poly([[-rx + 8, -ry], [rx - 10, -ry], [rx, -3], [rx, 3], [rx - 10, ry], [-rx + 8, ry], [-rx, 3], [-rx, -3]], shade(-ry, ry, METAL));
+    poly([[-rx + 8, -ry], [rx - 10, -ry], [rx, -3], [rx, 3], [rx - 10, ry], [-rx + 8, ry], [-rx, 3], [-rx, -3]], shade(-ry, ry, enemy ? METAL : ['#2a0a0c', '#7a1418', '#c0262c', '#e04a44', '#f2d9d0', '#ffffff']));
     c.save(); c.beginPath(); c.ellipse(0, 0, rx - 1, ry, 0, 0, Math.PI * 2); c.clip();
     for (let k = -rx; k < rx; k += large ? 7 : 5) {
       c.fillStyle = '#26313c'; c.fillRect(k, -ry, 0.5, ry * 2); c.fillStyle = '#d5e3d9'; c.fillRect(k + 0.5, -ry, 0.5, ry * 2);
       for (let yy = -ry + 3; yy < ry; yy += 4) { c.fillStyle = '#d2ded5'; c.fillRect(k + 2, yy, 0.5, 0.5); }
     }
-    c.fillStyle = '#99282e'; c.fillRect(-rx, 2, rx * 2, 2); c.fillStyle = '#df6650'; c.fillRect(-rx, 2, rx * 2, 0.5); c.restore();
+    if (enemy) { c.fillStyle = '#99282e'; c.fillRect(-rx, 2, rx * 2, 2); c.fillStyle = '#df6650'; c.fillRect(-rx, 2, rx * 2, 0.5); }
+    else { c.fillStyle = '#f4f1ea'; c.beginPath(); c.arc(0, 0, ry * 0.55, 0, Math.PI * 2); c.fill(); c.fillStyle = '#111111'; c.fillRect(-ry * 0.3, -0.7, ry * 0.6, 1.4); c.fillRect(-0.7, -ry * 0.3, 1.4, ry * 0.6); c.fillStyle = '#111'; c.fillRect(-rx, ry - 2, rx * 2, 1); }
+    c.restore();
     poly([[-rx, -2], [-rx - 5, -12], [-rx + 4, -9], [-rx + 7, -2]], shade(-12, 0, METAL));
     poly([[-rx, 2], [-rx - 5, 11], [-rx + 4, 8], [-rx + 7, 2]], shade(0, 12, METAL));
     const w = large ? 27 : 15;
@@ -42,18 +44,19 @@ function artwork(id: ShipId, enemy: boolean, large: boolean) {
     c.fillStyle = '#bacad0'; c.fillRect(w / 2, ry + 2, 8, 1); c.fillStyle = '#1a2028'; c.fillRect(w / 2 + 7, ry + 2, 1, 1);
   } else {
     const us = id === 'us', length = large ? 22 : (us ? 18 : 15);
-    const cols = enemy ? ['#b7c6b7', '#788679', '#47554f', '#26353b'] : us ? ['#c4c9b0', '#889476', '#56674e', '#2a3936'] : ['#b3bfa3', '#7e936c', '#546b47', '#293d32'];
+    const cols = enemy ? ['#b7c6b7', '#788679', '#47554f', '#26353b'] : us ? ['#6f8fd0', '#2f4f9a', '#1c2f6a', '#0c1638'] : ['#5d82c8', '#2a4a92', '#183064', '#0b1636'];
     poly([[-length + 3, 0], [-length - 2, -10], [-length + 4, -9], [-length + 8, 0]], shade(-10, 3, cols));
     poly([[-8, 0], [-12, -9], [-4, -10], [7, 0]], shade(-10, 5, cols));
     poly([[-length, -3], [length - 5, -3], [length + 2, 0], [length - 5, 4], [-length, 3]], shade(-4, 4, cols));
     poly([[-3, 1], [-13, 10], [-5, 11], [7, 2]], shade(1, 11, cols));
-    c.fillStyle = '#cad7cf'; c.fillRect(-length + 2, 2.5, length * 2 - 8, 0.5);
+    c.fillStyle = enemy ? '#cad7cf' : '#c8202a'; c.fillRect(-length + 2, 2.5, length * 2 - 8, enemy ? 0.5 : 1);
+    if (!enemy) { c.fillStyle = '#f4f1ea'; c.fillRect(-length + 2, 1.5, length * 2 - 8, 1); }
     for (let k = -length + 3; k < length - 4; k += 4) { c.fillStyle = '#293a35'; c.fillRect(k, -2, 0.5, 4); c.fillStyle = '#e1dac0'; c.fillRect(k + 1, -1, 0.5, 0.5); }
     poly([[1, -3], [3, -6], [8, -5], [10, -2]], shade(-6, -2, ['#eef7e0', '#73c2d6', '#203c55']));
     c.fillStyle = '#e3f5e8'; c.fillRect(4, -5, 3, 0.5); c.fillStyle = '#2a3a3e'; c.fillRect(6, -5, 0.5, 3);
-    c.fillStyle = '#253c69'; c.beginPath(); c.arc(-7, 3, 2, 0, Math.PI * 2); c.fill();
+    c.fillStyle = enemy ? '#253c69' : '#10205a'; c.beginPath(); c.arc(-7, 3, 2, 0, Math.PI * 2); c.fill();
     c.fillStyle = '#e9eadc'; c.beginPath(); c.arc(-7, 3, 1.4, 0, Math.PI * 2); c.fill();
-    c.fillStyle = enemy ? '#20252b' : '#b53e37'; c.beginPath(); c.arc(-7, 3, 0.8, 0, Math.PI * 2); c.fill();
+    c.fillStyle = enemy ? '#20252b' : us ? '#f4f1ea' : '#c8202a'; c.beginPath(); c.arc(-7, 3, 0.8, 0, Math.PI * 2); c.fill();
     if (us || large) {
       for (const yy of [5, -6]) { poly([[-10, yy], [2, yy], [5, yy + 2], [-10, yy + 3]], shade(yy, yy + 3, METAL)); c.fillStyle = '#17202b'; c.fillRect(-10, yy + 1, 2, 1); }
     }

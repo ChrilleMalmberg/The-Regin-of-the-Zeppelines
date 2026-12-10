@@ -27,9 +27,9 @@ describe("Mega Drive audio", () => {
     expect(Math.abs(guitar[guitar.length - 1] ?? 1)).toBeLessThan(0.005);
   });
   it("provides a distinct composition for all five stages and the title", () => {
-    expect(SCORES).toHaveLength(6);
-    expect(new Set(SCORES.map(s => s.name)).size).toBe(6);
-    expect(new Set(SCORES.map(s => JSON.stringify(s.melody))).size).toBe(6);
+    expect(SCORES).toHaveLength(7);
+    expect(new Set(SCORES.map(s => s.name)).size).toBe(7);
+    expect(new Set(SCORES.map(s => JSON.stringify(s.melody))).size).toBe(6) // Hiroshima reuses the title melody faster;
     expect(scoreStep(99, 0)).toEqual([]);
   });
   it("plays galloping guitar, bass and PCM drums and introduces a lead section", () => {

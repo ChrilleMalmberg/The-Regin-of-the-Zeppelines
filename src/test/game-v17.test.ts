@@ -32,7 +32,8 @@ d19("v1.9 Hiroshima stage", () => {
     e19(STAGES[5]?.name).toBe("HIROSHIMA BAY");
     e19(BOSS_HP[5]).toBeGreaterThan(BOSS_HP[4]);
     e19(BOSS_SPECIALS[5]).toBe("THUNDER BARRAGE");
-    e19(stageSong(5)).toBe(4);
+    e19(stageSong(5)).toBe(6);
+    e19(SCORES[6]!.bpm).toBeGreaterThan(SCORES[4]!.bpm + 40);
     e19(stageSong(4)).toBe(5);
   });
 });

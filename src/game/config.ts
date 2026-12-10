@@ -40,5 +40,5 @@ export const STAGES = [
 export const enemyShotSpeed = (stage: number, d: Diff) => (1.1 + stage * 0.12) * d.bulletSpeed;
 /** Armour left after a hit: no damage while invincible or shielded. */
 export const armourAfterHit = (hp: number, protectedNow: boolean) => (protectedNow ? hp : Math.max(0, hp - 1));
-/** Music track per stage: stage songs 0-3, the title anthem is 4, the Warsaw track is 5; Hiroshima reuses the title song. */
-export const stageSong = (stage: number) => (stage === 5 ? 4 : stage >= 4 ? 5 : stage);
+/** Music track per stage: stage songs 0-3, the title song is 4, Warsaw is 5, Hiroshima is 6 (a faster version of the title song). */
+export const stageSong = (stage: number) => (stage === 5 ? 6 : stage >= 4 ? 5 : stage);

@@ -83,7 +83,7 @@ export class Game {
     if (s === "pause" && (k === "up" || k === "down")) { this.pauseSel = (this.pauseSel + (k === "down" ? 1 : 2)) % 3; this.au.menu(); return; }
     if (s === "pause" && (k === "fire" || k === "power" || k === "start")) {
       if (this.pauseSel === 1) { this.settingsReturn = "pause"; this.state = "settings"; return; }
-      if (this.pauseSel === 2) { this.pauseSel = 0; this.reset(); return; }
+      if (this.pauseSel === 2) { this.restartGame(); return; }
       this.state = "play"; return;
     }
     if (k === "settings" && (s === "title" || s === "play" || s === "pause")) {
@@ -165,6 +165,12 @@ export class Game {
     this.au.setShip(this.ship.id);
     this.lives = this.diff.lives; this.score = 0; this.stage = Math.max(0, Math.min(STAGES.length - 1, this.startStage)); this.losePowers();
     this.beginStage();
+  }
+  /** Pause-menu Restart Game: back to the very start, the aircraft opening, then the title. */
+  restartGame() {
+    this.pauseSel = 0; this.titleSel = 0; this.openT = 0; this.score = 0; this.stage = 0; this.startStage = 0; this.stageSel = 0;
+    this.blasts = []; this.bullets = []; this.enemies = []; this.parts = []; this.caps = []; this.trail = []; this.bossOn = false; this.miniOn = false;
+    this.input.clear(); this.au.stopSong(); this.state = "opening";
   }
   losePowers() { this.cursor = -1; this.speed = 0; this.missile = false; this.weapon = "shot"; this.options = 0; this.shield = 0; }
   beginStage() {
@@ -1210,7 +1216,7 @@ export class Game {
       this.drawTitle(c, 74);
       this.drawShip(c, "de", W / 2, 134, this.time);
       ["START", "STAGE SELECT", "OPTIONS"].forEach((label, i) => this.text(c, (this.titleSel === i ? "> " : "") + label, W / 2, 152 + i * 10, i === 0 ? 8 : 7, this.titleSel === i ? "#ffe66d" : "#9aaeb4", "center"));
-      this.text(c, "v1.9", W - 10, 258, 6, "#9aaeb4", "right");
+      this.text(c, "v2.0", W - 10, 258, 6, "#9aaeb4", "right");
       c.fillStyle = "rgba(0,0,0,0.6)"; c.fillRect(70, 180, W - 140, 64);
       this.text(c, "MOVE ARROWS/WASD/STICK   FIRE SPACE/Z/A", W / 2, 194, 6, "#c8c0b0", "center");
       this.text(c, "POWER X/B   SPECIAL C/RB   HOMING V/LB", W / 2, 208, 6, "#c8c0b0", "center");

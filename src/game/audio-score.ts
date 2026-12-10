@@ -57,6 +57,7 @@ export const SCORES = [
   { name: "Berlin — Black Foundry", bpm: 156, roots: [36, 36, 37, 34, 36, 39, 32, 35], melody: [60, 63, 67, 66, 67, 70, 67, 63, 60, 61, 63, 66, 67, 66, 61, 59] },
   { name: "Title — Wings of the Zeppelines", bpm: 114, roots: [40, 36, 43, 38, 40, 36, 38, 35], melody: [71, 76, 79, 78, 76, 74, 71, 74, 76, 72, 79, 83, 81, 79, 78, 75] },
   { name: "Warszawa — Last Stand", bpm: 192, roots: [37, 37, 38, 37, 34, 33, 38, 36], melody: [61, 64, 68, 73, 72, 68, 67, 64, 61, 62, 65, 68, 73, 76, 74, 72] },
+  { name: "Hiroshima — Wings Ablaze", bpm: 168, roots: [40, 36, 43, 38, 40, 36, 38, 35], melody: [71, 76, 79, 78, 76, 74, 71, 74, 76, 72, 79, 83, 81, 79, 78, 75] },
 ] as const;
 export type ScoreEvent = { instrument: Instrument | "kick" | "snare" | "hat" | "tom" | "clap"; note: number; duration: number; volume: number; pan: number; delay: number };
 export function scoreStep(songIndex: number, step: number, boss = false): ScoreEvent[] {
@@ -68,7 +69,7 @@ export function scoreStep(songIndex: number, step: number, boss = false): ScoreE
   const section = Math.floor(step / 128) % 4;
   const events: ScoreEvent[] = [];
   const add = (instrument: ScoreEvent["instrument"], note: number, duration: number, volume: number, pan = 0, delay = 0) => events.push({ instrument, note, duration, volume, pan, delay });
-  if (songIndex === 4) return titleStep(song, step, dt, root - (boss ? 1 : 0), bar, pos, section, add, events);
+  if (songIndex === 4 || songIndex === 6) return titleStep(song, step, dt, root - (boss ? 1 : 0), bar, pos, section, add, events);
   const finale = songIndex === 5; // Warsaw: pompous, dark, relentless
   const gallop = boss || finale || songIndex === 2 || section === 2;
   if (pos % 4 === 0 || (gallop ? pos % 4 >= 2 : pos % 4 === 2)) {

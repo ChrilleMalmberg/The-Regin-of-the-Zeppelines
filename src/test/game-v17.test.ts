@@ -5,9 +5,9 @@ import { GERMAN_LAUGHS, PILOT_LINES, SHOUT_LINES, SHOUT_TEXT } from "../game/voi
 
 describe("v1.7 Warsaw finale and voices", () => {
   it("adds Warszawa Rescue as the fifth and final stage with its own boss and special", () => {
-    expect(STAGES).toHaveLength(5);
+    expect(STAGES).toHaveLength(6);
     expect(STAGES[4]?.name).toBe("WARSZAWA RESCUE");
-    expect(BOSS_HP).toHaveLength(5);
+    expect(BOSS_HP).toHaveLength(6);
     expect(BOSS_HP[4]).toBeGreaterThan(BOSS_HP[3]);
     expect(BOSS_SPECIALS[4]).toBe("INFERNO STORM");
   });
@@ -23,5 +23,16 @@ describe("v1.7 Warsaw finale and voices", () => {
     expect(SHOUT_LINES).toHaveLength(6);
     expect(Object.keys(SHOUT_TEXT.uk)).toEqual([...SHOUT_LINES]);
     expect(Object.keys(SHOUT_TEXT.us)).toEqual([...SHOUT_LINES]);
+  });
+});
+
+import { describe as d19, it as i19, expect as e19 } from "vitest";
+d19("v1.9 Hiroshima stage", () => {
+  i19("is the sixth, final stage with the toughest boss and the title song", () => {
+    e19(STAGES[5]?.name).toBe("HIROSHIMA BAY");
+    e19(BOSS_HP[5]).toBeGreaterThan(BOSS_HP[4]);
+    e19(BOSS_SPECIALS[5]).toBe("THUNDER BARRAGE");
+    e19(stageSong(5)).toBe(4);
+    e19(stageSong(4)).toBe(5);
   });
 });

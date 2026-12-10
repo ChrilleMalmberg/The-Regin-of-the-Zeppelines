@@ -42,6 +42,6 @@ use the editor.
 - Pilot radio clips are bundled locally for offline play; voice line names and nation mappings live in voices.ts, with British, Texan and German variants selected by ship. Music, effects and voice use separate gain buses with persisted player settings, and the sung title anthem is a bundled PCM track with an FM fallback.
 - Stage obstacle layouts and landmark collision profiles stay in combat.ts with tests, so visible mountain corridors and destructible landmarks use the same rules as gameplay.
 
-- Stage music is chosen through stageSong() in config.ts (title anthem keeps slot 4, the Warsaw finale is slot 5), so adding stages never shifts the title track.
+- Stage music is chosen through stageSong() in config.ts (title anthem keeps slot 4, the Warsaw track is slot 5; Hiroshima, stage 6, reuses the title song), so adding stages never shifts the title track.
 - Ship movement eases velocity toward input (MOVE_EASE in engine.ts) for a slight softness; keep it high so arcade control stays tight.
 - The game boots into a skippable "opening" state (OPENING_LEN frames) before the title; the title plays the instrumental FM march (TITLE_VOCALS=false in audio.ts disables the sung PCM anthem).

@@ -22,8 +22,8 @@ describe("v1.6 combat rules", () => {
     expect(HOMING_DAMAGE).toBe(140); expect(HOMING_SPLASH_DAMAGE).toBe(60); expect(HOMING_BLAST_RADIUS).toBe(58);
   });
   it("gives each stage boss one named signature attack", () => {
-    expect(BOSS_SPECIALS).toEqual(["SKY BARRAGE", "FJORD BROADSIDE", "ACE SWARM", "V2 SALVO", "INFERNO STORM"]);
-    expect(new Set(BOSS_SPECIALS).size).toBe(5);
+    expect(BOSS_SPECIALS).toEqual(["SKY BARRAGE", "FJORD BROADSIDE", "ACE SWARM", "V2 SALVO", "INFERNO STORM", "THUNDER BARRAGE"]);
+    expect(new Set(BOSS_SPECIALS).size).toBe(6);
   });
   it("makes missile launch and explosion much heavier than a ship crash", () => {
     expect(HOMING_LAUNCH.duration).toBeGreaterThan(0.4);

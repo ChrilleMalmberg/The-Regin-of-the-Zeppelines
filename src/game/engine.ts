@@ -453,6 +453,12 @@ export class Game {
       else if (r < 0.8) this.mk("bomber", W + 30, 40 + Math.random() * 90, 20, 16, 800, true);
       else if (noZep && prog > 0.08) this.mk("zeppelin", W + 70, 50 + Math.random() * 60, 54, 34, 2000, true);
       else this.wave("interceptor", y, 2, 5);
+    } else if (st === 5) { // Hiroshima bay: dive bombers, gunships and shore batteries
+      if (r < 0.42) this.wave("interceptor", y, 3, 5);
+      else if (r < 0.56) this.mk("flak", W + 20, gy - 8, 12, 10, 300, Math.random() < 0.4);
+      else if (r < 0.7) this.mk("stuka", W + 30, 36 + Math.random() * 65, 7, 10, 500, Math.random() < 0.35);
+      else if (r < 0.84) this.mk("bomber", W + 30, 40 + Math.random() * 90, 22, 16, 800, true);
+      else this.wave("plane", y, 3, 6);
     } else { // Berlin
       if (r < 0.36) this.wave("plane", y, 3, 6);
       else if (r < 0.56) this.mk("v2", 160 + Math.random() * 280, gy, 3, 7, 400, false);
@@ -543,6 +549,9 @@ export class Game {
       for (let i = -8; i <= 8; i++) shot(Math.PI + i * 0.09, (i % 2) * 12);
       for (let i = 0; i < 6; i++) shot(-2.4 + i * 0.15, -20, true);
       for (let i = 0; i < 3; i++) this.mk("v2", e.x - 30 + i * 16, Math.min(groundY(4), e.y + 30), 3, 7, 400, false);
+    } else if (this.stage === 5) { // Thunder barrage: full ring of shells plus diving escorts
+      for (let i = 0; i < 18; i++) shot(i * Math.PI / 9, 0);
+      for (let i = 0; i < 3; i++) this.mk("stuka", e.x + 20, 40 + i * 30, 7, 10, 500, i === 2);
     } else {
       for (let i = 0; i < 5; i++) this.mk("v2", e.x - 35 + i * 14, Math.min(groundY(3), e.y + 28 + i * 3), 3, 7, 400, false);
     }
@@ -645,7 +654,7 @@ export class Game {
     const menu = this.state === "opening" || this.state === "title" || this.state === "stages" || this.state === "select" || this.state === "diff" || (this.state === "settings" && this.settingsReturn === "title");
     if (menu) this.bgWall(c);
     else {
-      [this.bgLondon, this.bgNorway, this.bgParis, this.bgBerlin, this.bgWarsaw][this.stage]?.call(this, c);
+      [this.bgLondon, this.bgNorway, this.bgParis, this.bgBerlin, this.bgWarsaw, this.bgHiroshima][this.stage]?.call(this, c);
       for (const u of this.caps) this.drawCapsule(c, u);
       for (const e of this.enemies) this.drawEnemy(c, e);
       for (const o of this.obstacles) this.drawObstacle(c, o);
@@ -853,13 +862,39 @@ export class Game {
     }
   }
 
+  bgHiroshima(c: CanvasRenderingContext2D) {
+    // Hiroshima bay at dusk: violet-orange sky, setting sun, distant mountains, river bridges and shipyard cranes.
+    this.grad(c, ["#1a1030", "#2c1640", "#4a1e48", "#7a2a44", "#b0443a", "#e0703a", "#f4a050", "#3a4a66"]);
+    c.fillStyle = "rgba(255,150,70,0.85)"; c.beginPath(); c.arc(360, 150, 34, 0, 7); c.fill();
+    c.fillStyle = "rgba(255,210,120,0.9)"; c.beginPath(); c.arc(360, 150, 24, 0, 7); c.fill();
+    for (let k = 0; k < 4; k++) { c.fillStyle = "rgba(60,20,50,0.5)"; c.fillRect(300 - k * 20, 140 + k * 9, 120 + k * 40, 2); }
+    const m = this.scroll * 0.08; c.fillStyle = "#3a2a4a";
+    for (let i = -1; i < 8; i++) { const x = i * 90 - (m % 90); c.beginPath(); c.moveTo(x - 20, 200); c.lineTo(x + 30, 150 + hash(i + Math.floor(m / 90)) * 25); c.lineTo(x + 90, 200); c.fill(); }
+    c.fillStyle = "#2a3550"; c.fillRect(0, 200, W, 30);
+    for (let y = 204; y < 230; y += 5) { c.fillStyle = "rgba(255,170,90,0.25)"; c.fillRect(((y * 37 - this.scroll * 0.5) % 60 + 60) % 60 + 330, y, 50, 1); }
+    this.searchlights(c, H - 30, 3, 0.04);
+    const u = this.scroll * 0.3, wd = 72, st = Math.floor(u / wd);
+    for (let i = -1; i < W / wd + 3; i++) {
+      const n = st + i, x = n * wd - u; c.fillStyle = "#1e1628";
+      if (n % 6 === 0) { // shipyard crane
+        c.fillRect(x + 20, H - 150, 6, 126); c.fillRect(x - 10, H - 150, 70, 5); c.fillRect(x + 50, H - 145, 1, 30); c.fillRect(x + 46, H - 116, 9, 5);
+      } else if (n % 5 === 2) { // river bridge
+        c.fillRect(x - 6, H - 60, wd + 12, 5); for (let k = 0; k < wd; k += 18) c.fillRect(x + k, H - 56, 4, 32);
+      } else { // tiled-roof houses
+        const hh = 24 + Math.floor(hash(n) * 30); c.fillRect(x + 4, H - 24 - hh, wd - 14, hh);
+        c.fillStyle = "#2e2236"; c.beginPath(); c.moveTo(x - 2, H - 24 - hh); c.lineTo(x + (wd - 6) / 2, H - 38 - hh); c.lineTo(x + wd - 4, H - 24 - hh); c.fill();
+        c.fillStyle = hash(n + 5) > 0.6 ? "#ffcf60" : "#140e1c"; c.fillRect(x + 14, H - 14 - hh, 5, 6); c.fillRect(x + 32, H - 14 - hh, 5, 6);
+      }
+    }
+  }
+
   fgStage(c: CanvasRenderingContext2D) {
     const gy = groundY(this.stage);
     if (this.stage === 1) return; // sea is part of the background
-    const cols = [["#1a1416", "#3a2a22"], [], ["#3a3632", "#5a544a"], ["#1e1816", "#4a3426"], ["#1c1210", "#5a2a1a"]][this.stage] ?? ["#222", "#444"];
+    const cols = [["#1a1416", "#3a2a22"], [], ["#3a3632", "#5a544a"], ["#1e1816", "#4a3426"], ["#1c1210", "#5a2a1a"], ["#1a1a22", "#3e4a5a"]][this.stage] ?? ["#222", "#444"];
     c.fillStyle = cols[0] ?? "#222"; c.fillRect(0, gy, W, H - gy); c.fillStyle = cols[1] ?? "#444"; c.fillRect(0, gy, W, 2);
     const off = this.scroll % 16; c.fillStyle = "rgba(0,0,0,0.35)"; for (let x = -off; x < W; x += 16) c.fillRect(x, gy + 8, 8, 2);
-    if (this.stage === 0 || this.stage >= 3) { // fires along the street
+    if (this.stage === 0 || this.stage === 3 || this.stage === 4) { // fires along the street
       for (let i = 0; i < 6; i++) { const x = ((i * 97 - this.scroll) % 580 + 580) % 580 - 40, f = Math.floor(this.time / 3 + i) % 3; c.fillStyle = "#ff6b1a"; c.fillRect(x, gy - 6 - f, 8, 6 + f); c.fillStyle = "#ffd23d"; c.fillRect(x + 2, gy - 3, 4, 3); }
     }
   }
@@ -1056,7 +1091,7 @@ export class Game {
     const core = e.hp < e.maxHp / 2 && Math.floor(this.time / 6) % 2 ? "#ff3d3d" : "#ffb347";
     const pf = Math.floor(this.time / 2) % 2;
     if (this.stage === 0 || this.stage >= 3) { // armoured zeppelins
-      const big = this.stage === 4 ? 1.4 : this.stage === 3 ? 1.25 : 1;
+      const big = this.stage === 5 ? 1.5 : this.stage === 4 ? 1.4 : this.stage === 3 ? 1.25 : 1;
       c.fillStyle = "#18181c"; c.beginPath(); c.ellipse(x, y, 80 * big, 28 * big, 0, 0, 7); c.fill();
       c.fillStyle = this.stage === 3 ? "#4a4448" : "#5a5a64"; c.beginPath(); c.ellipse(x, y - 4, 78 * big, 23 * big, 0, 0, 7); c.fill();
       c.fillStyle = "#8a8a94"; c.fillRect(x - 66 * big, y - 22 * big, 130 * big, 4);
@@ -1066,7 +1101,7 @@ export class Game {
       this.cross(c, x + 72 * big, y - 34 * big, 6);
       R(-40, 22 * big, 70, 16, "#2a1e18"); R(-38, 23 * big, 66, 3, "#c8a040"); for (let k = -36; k < 26; k += 10) R(k, 28 * big, 5, 4, "#ffcf60");
       R(-30, 38 * big, 8, 6, "#404040"); R(10, 38 * big, 8, 6, "#404040");
-      if (this.stage >= 3) { this.banner(c, x - 20, y - 18, 16, 30); this.banner(c, x + 14, y - 18, 16, 30); for (let k = -50; k < 40; k += 18) R(k, -32, 4, 8, "#2a2a2a"); }
+      if (this.stage === 3 || this.stage === 4) { this.banner(c, x - 20, y - 18, 16, 30); this.banner(c, x + 14, y - 18, 16, 30); for (let k = -50; k < 40; k += 18) R(k, -32, 4, 8, "#2a2a2a"); }
       R(-96 * big, -8, 14, 16, "#2a2a34"); R(-98 * big, -4, 8, 8, core); R(-96 * big, -2, 4, 4, "#fff");
       R(80 * big + 4, pf ? -10 : -3, 2, pf ? 20 : 6, "#d0d0d0");
     } else if (this.stage === 1) { // Ironclad cruiser on the water
@@ -1090,7 +1125,7 @@ export class Game {
     // Polished hull seams, rivets, glowing ports and localised battle damage.
     c.save(); c.translate(x, y);
     if (this.stage === 0 || this.stage >= 3) {
-      const big = this.stage === 4 ? 1.4 : this.stage === 3 ? 1.25 : 1;
+      const big = this.stage === 5 ? 1.5 : this.stage === 4 ? 1.4 : this.stage === 3 ? 1.25 : 1;
       c.beginPath(); c.ellipse(0, -3, 77 * big, 23 * big, 0, 0, Math.PI * 2); c.clip();
       for (let row = -24; row < 24; row += 6) {
         c.fillStyle = "rgba(210,232,233,0.22)"; c.fillRect(-90 * big, row * big, 180 * big, 0.5);
@@ -1187,7 +1222,7 @@ export class Game {
       c.fillStyle = "rgba(0,0,0,0.7)"; c.fillRect(80, 20, W - 160, 230);
       this.text(c, "STAGE SELECT", W / 2, 42, 11, "#ffcf60", "center");
       STAGES.forEach((st, i) => {
-        const yy = 72 + i * 32, sel = i === this.stageSel;
+        const yy = 64 + i * 28, sel = i === this.stageSel;
         if (sel) { c.fillStyle = "rgba(120,20,20,0.85)"; c.fillRect(96, yy - 13, W - 192, 28); }
         this.text(c, `${i + 1}  ${st.name}`, 108, yy, 8, sel ? (blink ? "#fff4cb" : "#ffcf60") : "#c8c0b0");
         this.text(c, st.sub, 128, yy + 10, 5, "#9aaeb4");

@@ -180,6 +180,21 @@ export class GameAudio {
     s.onended = () => { s.disconnect(); f.disconnect(); g.disconnect(); };
     s.start(t, Math.random() * 0.2, dur + 0.01);
   }
+  private sirenUntil = 0;
+  raidSiren() {
+    const c = this.ctx, m = this.effectsBus; if (!c || !m) return;
+    const t = c.currentTime; if (t < this.sirenUntil) return; this.sirenUntil = t + 5;
+    const o = c.createOscillator(), o2 = c.createOscillator(), g = c.createGain();
+    o.type = "sawtooth"; o2.type = "square";
+    const f = o.frequency; f.setValueAtTime(180, t);
+    for (let i = 0; i < 5; i++) { f.linearRampToValueAtTime(620, t + i + 0.55); f.linearRampToValueAtTime(260, t + i + 1); }
+    o2.frequency.setValueAtTime(181, t); for (let i = 0; i < 5; i++) { o2.frequency.linearRampToValueAtTime(624, t + i + 0.55); o2.frequency.linearRampToValueAtTime(262, t + i + 1); }
+    g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.07, t + 0.4); g.gain.setValueAtTime(0.07, t + 4.4); g.gain.linearRampToValueAtTime(0.0001, t + 5);
+    o.connect(g); o2.connect(g); g.connect(m); o.start(t); o2.start(t); o.stop(t + 5.05); o2.stop(t + 5.05);
+    o.onended = () => { o.disconnect(); o2.disconnect(); g.disconnect(); };
+  }
+  laser() { const t = this.ctx?.currentTime ?? 0; this.fm(1800, 0.07, 0.5, 4, 0.05, t, -1300); }
+  missileLaunch() { const t = this.ctx?.currentTime ?? 0; this.fm(220, 0.18, 1.5, 3, 0.07, t, 300); }
   gun(id: ShipId, heavy: boolean) {
     const t = this.ctx?.currentTime ?? 0;
     const p = GUN_SOUNDS[id];

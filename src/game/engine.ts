@@ -17,7 +17,7 @@ type Particle = Vec & { vx: number; vy: number; life: number; max: number; color
 type Blast = Vec & { life: number; max: number; scale: number };
 type Capsule = Vec & { t: number; kind: DropKind };
 
-const SLOTS = ["SPEED", "MISSILE", "DOUBLE", "CANNON", "OPTION", "?"] as const;
+const SLOTS = ["SPEED", "MISSILE", "DOUBLE", "LASER", "CANNON", "OPTION", "?"] as const;
 const groundY = (stage: number) => (stage === 1 ? H - 30 : H - 24);
 
 const KEYS: Record<string, string> = {
@@ -46,7 +46,7 @@ export class Game {
   player = { x: 70, y: H / 2, inv: 0, alive: true, respawn: 0 };
   hp = 3;
   special = 0; specialT = 0; nukeT = 0;
-  cursor = -1; speed = 0; missile = false; weapon: "shot" | "double" | "laser" = "shot"; options = 0; shield = 0;
+  cursor = -1; speed = 0; missile = false; weapon: "shot" | "double" | "laser" | "cannon" = "shot"; options = 0; shield = 0;
   lives = 3; score = 0; hi = 0; stage = 0;
   charge = 0; cool = 0; mcool = 0; firePrev = false;
   bullets: Bullet[] = []; enemies: Enemy[] = []; parts: Particle[] = []; caps: Capsule[] = [];
@@ -228,9 +228,10 @@ export class Game {
 
       const fire = inp.has("fire");
       this.cool -= dt; this.mcool -= dt;
+      if (p.inv > 0 && this.shield <= 0 && Math.random() < 0.7 * dt) this.parts.push({ x: p.x - 4 + Math.random() * 6, y: p.y - 2, vx: -0.8 - Math.random(), vy: -0.4 - Math.random() * 0.5, life: 16, max: 16, color: Math.random() < 0.3 ? "#5a5048" : Math.random() < 0.5 ? "#ff7a1a" : "#ffd23f", size: 2 + (Math.random() * 2 | 0) });
       if (fire) {
         this.charge = Math.min(70, this.charge + dt);
-        if (this.cool <= 0) { this.shoot(); this.cool = (this.weapon === "laser" ? this.ship.rate * 0.8 : this.ship.rate) * (this.fury() ? 0.5 : 1); }
+        if (this.cool <= 0) { this.shoot(); this.cool = (this.weapon === "laser" ? this.ship.rate * 0.4 : this.weapon === "cannon" ? this.ship.rate * 1.3 : this.ship.rate) * (this.fury() ? 0.5 : 1); }
       } else if (this.firePrev && this.charge >= 50) {
         this.bullets.push({ x: p.x + 14, y: p.y, vx: 7, vy: 0, dmg: 6 * this.ship.dmg, r: 12, kind: "charge", color: "#ffd23d", dead: false, hits: new Set() });
         this.au.charge(); this.shake = 6;
@@ -261,7 +262,10 @@ export class Game {
         if (Math.random() < 0.5) this.parts.push({ x: b.x - b.vx, y: b.y - b.vy, vx: -b.vx * 0.1, vy: -b.vy * 0.1, life: 18, max: 18, color: "#bcc7cf", size: 2 });
       }
       if (b.kind === "missile") {
-        if (b.y >= gy - 4) { b.y = gy - 4; b.vy = 0; b.vx = 3.2; } else { b.vy = Math.min(3, b.vy + 0.15 * dt); }
+        const prey = this.enemies.filter(e => e.hp > 0 && e.x > b.x - 10 && e.x < b.x + 160 && e.y > b.y - 30).sort((a, c) => Math.hypot(a.x - b.x, a.y - b.y) - Math.hypot(c.x - b.x, c.y - b.y))[0];
+        if (Math.random() < 0.6) this.parts.push({ x: b.x - 6, y: b.y, vx: -0.3, vy: -0.1, life: 14, max: 14, color: "#b8b0a0", size: 2 });
+        if (prey) { const v = steerMissile(b.x, b.y, b.vx, b.vy, prey, dt * 0.7); b.vx = v.vx; b.vy = v.vy; }
+        else if (b.y >= gy - 4) { b.y = gy - 4; b.vy = 0; b.vx = 3.2; } else { b.vy = Math.min(3, b.vy + 0.15 * dt); }
       }
       if (b.arc) b.vy += 0.03 * dt;
       b.x += b.vx * dt; b.y += b.vy * dt;
@@ -344,7 +348,7 @@ export class Game {
     if (upgrade === "speed") this.speed = Math.min(5, this.speed + 1);
     else if (upgrade === "missile") this.missile = true;
     else if (upgrade === "double") this.weapon = "double";
-    else if (upgrade === "cannon") this.weapon = "laser";
+    else if (upgrade === "cannon") this.weapon = "cannon";
     else if (upgrade === "option") this.options = Math.min(4, this.options + 1);
     else this.shield = 5;
     this.au.power(); this.au.say(upgrade, true, 0.08);
@@ -356,10 +360,11 @@ export class Game {
     if (s === "SPEED") { if (this.speed < 5) this.speed++; else ok = false; }
     else if (s === "MISSILE") { if (!this.missile) this.missile = true; else ok = false; }
     else if (s === "DOUBLE") { if (this.weapon !== "double") this.weapon = "double"; else ok = false; }
-    else if (s === "CANNON") { if (this.weapon !== "laser") this.weapon = "laser"; else ok = false; }
+    else if (s === "LASER") { if (this.weapon !== "laser") this.weapon = "laser"; else ok = false; }
+    else if (s === "CANNON") { if (this.weapon !== "cannon") this.weapon = "cannon"; else ok = false; }
     else if (s === "OPTION") { if (this.options < 4) this.options++; else ok = false; }
     else { if (this.shield <= 0) this.shield = 5; else ok = false; }
-    if (ok) { this.cursor = -1; this.au.power(); this.au.say(s === "?" ? "shield" : s.toLowerCase(), true, 0.08); }
+    if (ok) { this.cursor = -1; this.au.power(); this.au.say(s === "?" ? "shield" : s === "LASER" ? "pickup" : s.toLowerCase(), true, 0.08); }
     else this.au.say(this.ship.id === "de" ? "nein" : "noway");
   }
 
@@ -398,16 +403,17 @@ export class Game {
     for (let i = 0; i < this.options; i++) { const o = this.optionPos(i); if (o) sources.push({ x: o.x + 6, y: o.y }); }
     sources.forEach((s, idx) => {
       const jit = (Math.random() - 0.5) * 0.25; // machine-gun spray
-      if (this.weapon === "laser") this.bullets.push({ x: s.x + 8, y: s.y, vx: 10, vy: 0, dmg: d * 0.9, r: 3, kind: "laser", color: "#ffd060", dead: false, hits: new Set() });
+      if (this.weapon === "cannon") this.bullets.push({ x: s.x + 4, y: s.y, vx: 7, vy: 0, dmg: d * 2.4, r: 5, kind: "shot", color: "#ff8040", dead: false });
+      else if (this.weapon === "laser") this.bullets.push({ x: s.x + 8, y: s.y, vx: 14, vy: 0, dmg: d * 0.45, r: 2, kind: "laser", color: "#ffd060", dead: false, hits: new Set() });
       else {
         this.bullets.push({ x: s.x, y: s.y + (idx === 0 && !z ? ((this.time | 0) % 2 ? -2 : 2) : 0), vx: 8.5, vy: jit, dmg: d, r: z ? 4 : 3, kind: "shot", color: tracer, dead: false });
         if (this.weapon === "double") this.bullets.push({ x: s.x, y: s.y, vx: 6, vy: -6, dmg: d, r: 3, kind: "shot", color: tracer, dead: false });
       }
       if (this.fury() && idx === 0) this.bullets.push({ x: p.x - 14, y: p.y, vx: -8, vy: jit, dmg: d, r: 3, kind: "shot", color: "#ff9d3d", dead: false });
-      if (this.missile && this.mcool <= 0) this.bullets.push({ x: s.x - 4, y: s.y + 4, vx: 1.2, vy: 1, dmg: 2 * d, r: 4, kind: "missile", color: "#ff9d3d", dead: false });
+      if (this.missile && this.mcool <= 0) this.bullets.push({ x: s.x - 4, y: s.y + 4, vx: 2.2, vy: 1.2, dmg: 3 * d, r: 5, kind: "missile", color: "#ff9d3d", dead: false });
     });
-    if (this.missile && this.mcool <= 0) this.mcool = 28;
-    this.au.gun(this.ship.id, this.weapon === "laser");
+    if (this.missile && this.mcool <= 0) { this.mcool = 22; this.au.missileLaunch(); }
+    if (this.weapon === "laser") this.au.laser(); else this.au.gun(this.ship.id, this.weapon === "cannon");
     this.parts.push({ x: p.x + (z ? 24 : 16), y: p.y + (z ? 3 : 0), vx: 0, vy: 0, life: 2, max: 2, color: "#fff8d0", size: 3 });
   }
 
@@ -610,7 +616,8 @@ export class Game {
     if (this.shield > 0) { this.shield--; p.inv = 50; this.au.fm(500, 0.2, 1.5, 3, 0.15, 0, -200); return; }
     this.hp = armourAfterHit(this.hp, false);
     this.au.crash(); this.au.say(this.ship.id === "de" && this.hp === 1 ? "hilfe" : "warning", true, 0.22);
-    if (this.hp > 0) { p.inv = 90; this.shake = 8; this.au.armour(); this.spark(p.x, p.y); this.explode(p.x, p.y, 0.5); return; }
+    this.au.raidSiren();
+    if (this.hp > 0) { p.inv = 90; this.shake = 14; this.au.armour(); this.spark(p.x, p.y, true, true); this.explode(p.x, p.y, 1.3); this.explode(p.x + 6, p.y - 4, 0.8); for (let i = 0; i < 14; i++) { const a = Math.random() * Math.PI * 2, v = 1 + Math.random() * 3; this.parts.push({ x: p.x, y: p.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 26, max: 26, color: i % 2 ? "#ffd27a" : "#c8c8c8", size: 2 }); } return; }
     this.explode(p.x, p.y, 2); this.au.die(); this.shake = 20;
     p.alive = false; p.respawn = 110; this.lives--; this.charge = 0; this.specialT = 0;
     for (let i = 0; i < this.options; i++) { const o = this.optionPos(i); if (o) this.caps.push({ x: o.x, y: o.y, t: 0, kind: "capsule" }); }
@@ -978,7 +985,7 @@ export class Game {
       c.fillStyle = "#ff8b36"; c.fillRect(-27, -1, 6, 2); c.restore(); return;
     }
     if (b.kind === "laser") { c.fillStyle = "#a04010"; c.fillRect(x - 10, y - 2, 18, 4); c.fillStyle = b.color; c.fillRect(x - 8, y - 1, 16, 2); c.fillStyle = "#fff"; c.fillRect(x + 4, y - 1, 4, 2); return; }
-    if (b.kind === "missile") { c.fillStyle = "#5a5a50"; c.fillRect(x - 5, y - 1, 9, 3); c.fillStyle = "#303030"; c.fillRect(x + 3, y - 1, 2, 3); c.fillStyle = Math.random() < 0.5 ? "#ffe66d" : "#ff7a1a"; c.fillRect(x - 8, y, 3, 1); return; }
+    if (b.kind === "missile") { c.save(); c.translate(x, y); c.rotate(Math.atan2(b.vy, b.vx)); c.fillStyle = "#3c3c34"; c.fillRect(-7, -2, 13, 5); c.fillStyle = "#8a8a78"; c.fillRect(-6, -2, 11, 2); c.fillStyle = "#c03020"; c.fillRect(5, -2, 3, 5); c.fillStyle = "#303030"; c.fillRect(-8, -4, 3, 9); c.fillStyle = Math.random() < 0.5 ? "#ffe66d" : "#ff7a1a"; c.fillRect(-13, -1, 5, 3); c.restore(); return; }
     if (b.kind === "charge") { const r = b.r + Math.sin(this.time) * 2; c.fillStyle = "#ff6b3d"; c.beginPath(); c.arc(x, y, r, 0, 7); c.fill(); c.fillStyle = b.color; c.beginPath(); c.arc(x + 2, y, r * 0.7, 0, 7); c.fill(); c.fillStyle = "#fff"; c.beginPath(); c.arc(x + 3, y, r * 0.35, 0, 7); c.fill(); return; }
     // tracer round
     c.save(); c.translate(x, y); c.rotate(Math.atan2(b.vy, b.vx));
@@ -1216,7 +1223,7 @@ export class Game {
       this.drawTitle(c, 74);
       this.drawShip(c, "de", W / 2, 134, this.time);
       ["START", "STAGE SELECT", "OPTIONS"].forEach((label, i) => this.text(c, (this.titleSel === i ? "> " : "") + label, W / 2, 152 + i * 10, i === 0 ? 8 : 7, this.titleSel === i ? "#ffe66d" : "#9aaeb4", "center"));
-      this.text(c, "v2.0", W - 10, 258, 6, "#9aaeb4", "right");
+      this.text(c, "v2.1", W - 10, 258, 6, "#9aaeb4", "right");
       c.fillStyle = "rgba(0,0,0,0.6)"; c.fillRect(70, 180, W - 140, 64);
       this.text(c, "MOVE ARROWS/WASD/STICK   FIRE SPACE/Z/A", W / 2, 194, 6, "#c8c0b0", "center");
       this.text(c, "POWER X/B   SPECIAL C/RB   HOMING V/LB", W / 2, 208, 6, "#c8c0b0", "center");
@@ -1291,7 +1298,7 @@ export class Game {
     const bw = 54, bx = W / 2 - (bw * SLOTS.length) / 2, by = H - 12;
     SLOTS.forEach((s, i) => {
       const x = bx + i * bw, sel = i === this.cursor;
-      const owned = (s === "SPEED" && this.speed >= 5) || (s === "MISSILE" && this.missile) || (s === "DOUBLE" && this.weapon === "double") || (s === "CANNON" && this.weapon === "laser") || (s === "OPTION" && this.options >= 4) || (s === "?" && this.shield > 0);
+      const owned = (s === "SPEED" && this.speed >= 5) || (s === "MISSILE" && this.missile) || (s === "DOUBLE" && this.weapon === "double") || (s === "LASER" && this.weapon === "laser") || (s === "CANNON" && this.weapon === "cannon") || (s === "OPTION" && this.options >= 4) || (s === "?" && this.shield > 0);
       c.fillStyle = sel ? (blink ? "#c02020" : "#ff4a2a") : "#1a1410"; c.fillRect(x + 1, by, bw - 2, 10);
       c.strokeStyle = "#c8a040"; c.strokeRect(x + 1.5, by + 0.5, bw - 3, 9);
       if (!owned || sel) this.text(c, s, x + bw / 2, by + 8, 6, sel ? "#fff" : "#e0d0a0", "center");

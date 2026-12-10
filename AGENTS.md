@@ -45,3 +45,4 @@ use the editor.
 - Stage music is chosen through stageSong() in config.ts (title song keeps slot 4, Warsaw is slot 5, Hiroshima slot 6 is a faster arrangement of the title song), so adding stages never shifts the title track.
 - Ship movement eases velocity toward input (MOVE_EASE in engine.ts) for a slight softness; keep it high so arcade control stays tight.
 - The game boots into a skippable "opening" state (OPENING_LEN frames) before the title; the title plays the instrumental FM march (TITLE_VOCALS=false in audio.ts disables the sung PCM anthem).
+- Power bar order is SPEED, MISSILE, DOUBLE, LASER, CANNON, OPTION, ? (SLOTS in engine.ts); laser = fast/weak piercing, cannon = slow/heavy; ground missiles lightly home on nearby enemies so the upgrade is visible on every stage.

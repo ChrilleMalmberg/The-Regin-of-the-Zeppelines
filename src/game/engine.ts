@@ -1175,7 +1175,7 @@ export class Game {
       this.drawTitle(c, 74);
       this.drawShip(c, "de", W / 2, 134, this.time);
       ["START", "STAGE SELECT", "OPTIONS"].forEach((label, i) => this.text(c, (this.titleSel === i ? "> " : "") + label, W / 2, 152 + i * 10, i === 0 ? 8 : 7, this.titleSel === i ? "#ffe66d" : "#9aaeb4", "center"));
-      this.text(c, "v1.8", W - 10, 258, 6, "#9aaeb4", "right");
+      this.text(c, "v1.9", W - 10, 258, 6, "#9aaeb4", "right");
       c.fillStyle = "rgba(0,0,0,0.6)"; c.fillRect(70, 180, W - 140, 64);
       this.text(c, "MOVE ARROWS/WASD/STICK   FIRE SPACE/Z/A", W / 2, 194, 6, "#c8c0b0", "center");
       this.text(c, "POWER X/B   SPECIAL C/RB   HOMING V/LB", W / 2, 208, 6, "#c8c0b0", "center");

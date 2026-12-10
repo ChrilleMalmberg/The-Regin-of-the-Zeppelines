@@ -1,20 +1,20 @@
 // The Reign of the Zeppelines: 16-bit WW2 dieselpunk side-scrolling shoot 'em up (canvas 2D + WebAudio FM synth).
-import { SHIPS, DIFFS, STAGES, UK, MEDIUM, SPECIAL_FRAMES, NUKE_FRAMES, STAGE_LENGTH, bossHealth, enemyShotSpeed, armourAfterHit, type Ship, type Diff, type ShipId } from "./config";
+import { SHIPS, DIFFS, STAGES, UK, MEDIUM, SPECIAL_FRAMES, NUKE_FRAMES, STAGE_LENGTH, BOSS_SPECIALS, bossHealth, enemyShotSpeed, armourAfterHit, type Ship, type Diff, type ShipId } from "./config";
 
 import { RENDER_SCALE, FIRE, METAL, drawCraft, impactProfile } from "./visuals";
 import { GameAudio } from "./audio";
-import { SECONDARY_AMMO, HOMING_DAMAGE, MINIBOSS_AT, capsuleDrop, biggestTarget, steerMissile, overlapsObstacle, stageObstacles, type Obstacle } from "./combat";
+import { SECONDARY_AMMO, HOMING_DAMAGE, HOMING_SPLASH_DAMAGE, HOMING_BLAST_RADIUS, MINIBOSS_AT, DIRECT_UPGRADES, capsuleDrop, dropKind, biggestTarget, steerMissile, overlapsObstacle, stageObstacles, type Obstacle, type DropKind, type DirectUpgrade } from "./combat";
 
 export const W = 480;
 export const H = 270;
 
 type Vec = { x: number; y: number };
 type Bullet = Vec & { vx: number; vy: number; dmg: number; r: number; kind: "shot" | "laser" | "missile" | "charge" | "enemy" | "homing"; color: string; dead: boolean; arc?: boolean; hits?: Set<Enemy> };
-type Kind = "plane" | "bomber" | "balloon" | "zeppelin" | "v2" | "flak" | "ship" | "boat" | "boss" | "miniboss" | "tank";
-type Enemy = Vec & { kind: Kind; hp: number; maxHp: number; t: number; r: number; baseY: number; vx: number; vy: number; score: number; fire: number; drop: boolean; hitFlash?: number };
+type Kind = "plane" | "interceptor" | "stuka" | "gunship" | "bomber" | "balloon" | "zeppelin" | "v2" | "flak" | "ship" | "boat" | "boss" | "miniboss" | "tank";
+type Enemy = Vec & { kind: Kind; hp: number; maxHp: number; t: number; r: number; baseY: number; vx: number; vy: number; score: number; fire: number; drop: boolean; hitFlash?: number; special?: number; telegraph?: number };
 type Particle = Vec & { vx: number; vy: number; life: number; max: number; color: string; size: number };
 type Blast = Vec & { life: number; max: number; scale: number };
-type Capsule = Vec & { t: number; blue: boolean };
+type Capsule = Vec & { t: number; kind: DropKind };
 
 const SLOTS = ["SPEED", "MISSILE", "DOUBLE", "CANNON", "OPTION", "?"] as const;
 const groundY = (stage: number) => (stage === 1 ? H - 30 : H - 24);
@@ -91,8 +91,8 @@ export class Game {
     if (s === "pause" && (k === "fire" || k === "power")) { this.settingsReturn = "pause"; this.state = "settings"; return; }
     if (s === "title") { if (k === "start" || k === "fire") { this.state = "select"; this.au.menu(); this.au.playSong(4); } return; }
     if (s === "select") {
-      if (k === "left" || k === "up") { this.shipSel = (this.shipSel + 2) % 3; this.au.menu(); }
-      if (k === "right" || k === "down") { this.shipSel = (this.shipSel + 1) % 3; this.au.menu(); }
+      if (k === "left" || k === "up") { this.shipSel = (this.shipSel + 2) % 3; this.au.setShip((SHIPS[this.shipSel] ?? UK).id); this.au.menu(); }
+      if (k === "right" || k === "down") { this.shipSel = (this.shipSel + 1) % 3; this.au.setShip((SHIPS[this.shipSel] ?? UK).id); this.au.menu(); }
       if (k === "fire" || k === "start") { this.state = "diff"; this.au.power(); }
       if (k === "back" || k === "power") this.state = "title";
       return;
@@ -143,6 +143,7 @@ export class Game {
 
   reset() {
     this.ship = SHIPS[this.shipSel] ?? UK; this.diff = DIFFS[this.diffSel] ?? MEDIUM;
+    this.au.setShip(this.ship.id);
     this.lives = this.diff.lives; this.score = 0; this.stage = 0; this.losePowers();
     this.beginStage();
   }
@@ -241,7 +242,9 @@ export class Game {
       if (b.kind === "enemy" || b.dead) continue;
       const wall = this.obstacles.find(o => overlapsObstacle(b.x, b.y, b.r, o));
       if (wall) {
-        wall.hp -= b.dmg; b.dead = true; this.spark(b.x, b.y, false, b.kind === "homing"); this.au.hit(false, true);
+        wall.hp -= b.dmg; b.dead = true;
+        if (b.kind === "homing") this.homingBlast(b.x, b.y);
+        else { this.spark(b.x, b.y, false, false); this.au.hit(false, true); }
         if (wall.hp <= 0) {
           const tower = wall.kind === "eiffel";
           for (let i = 0; i < (tower ? 8 : 1); i++) this.explode(wall.x + wall.w / 2 + (tower ? (hash(i + 31) - 0.5) * wall.w : 0), wall.y + wall.h * (tower ? (i + 0.5) / 8 : 0.5), tower ? 2.2 : 1.8);
@@ -256,7 +259,7 @@ export class Game {
         if (Math.abs(b.x - e.x) < rx + e.r && Math.abs(b.y - e.y) < b.r + ry) {
           e.hp -= b.dmg; e.hitFlash = 6;
           const boss = e.kind === "boss" || e.kind === "miniboss", heavy = b.kind === "charge" || b.kind === "missile" || b.kind === "homing";
-          if (b.kind === "homing") { this.explode(b.x, b.y, 1.5); this.au.boom(true); }
+          if (b.kind === "homing") this.homingBlast(b.x, b.y, e);
           this.spark(b.x, b.y, boss, heavy);
           this.au.hit(boss, heavy);
           if (boss) { this.shake = Math.max(this.shake, heavy ? 5 : 2); }
@@ -281,9 +284,7 @@ export class Game {
     for (const u of this.caps) {
       u.x -= 0.9 * dt; u.t += dt;
       if (p.alive && Math.abs(u.x - p.x) < 13 && Math.abs(u.y - p.y) < 13) {
-        u.x = -99; this.score += 100; this.au.capsule();
-        if (u.blue) { for (const e of this.enemies) if (e.kind !== "boss" && e.kind !== "zeppelin") { e.hp = 0; this.kill(e); } this.flash = 10; }
-        else this.cursor = (this.cursor + 1) % SLOTS.length;
+        u.x = -99; this.score += 100; this.collectDrop(u.kind);
       }
     }
     this.caps = this.caps.filter((u) => u.x > -20);
@@ -296,6 +297,28 @@ export class Game {
     if (this.parts.length > 900) this.parts.splice(0, this.parts.length - 900);
   }
 
+  collectDrop(kind: DropKind) {
+    if (kind === "capsule") { this.cursor = (this.cursor + 1) % SLOTS.length; this.au.capsule(); return; }
+    if (kind === "blue") {
+      for (const e of this.enemies) if (!["boss", "miniboss", "zeppelin"].includes(e.kind)) { e.hp = 0; this.kill(e); }
+      this.flash = 10; this.au.capsule(); return;
+    }
+    if (kind === "life") { this.lives = Math.min(7, this.lives + 1); this.au.power(); this.au.say("yesway", true); return; }
+    if (kind === "secondary") { this.secondary = SECONDARY_AMMO; this.au.power(); this.au.say("missile", true); return; }
+    if (kind === "random") { this.applyDirect(DIRECT_UPGRADES[Math.floor(Math.random() * DIRECT_UPGRADES.length)] ?? "speed"); return; }
+    this.applyDirect(kind);
+  }
+
+  applyDirect(upgrade: DirectUpgrade) {
+    if (upgrade === "speed") this.speed = Math.min(5, this.speed + 1);
+    else if (upgrade === "missile") this.missile = true;
+    else if (upgrade === "double") this.weapon = "double";
+    else if (upgrade === "cannon") this.weapon = "laser";
+    else if (upgrade === "option") this.options = Math.min(4, this.options + 1);
+    else this.shield = 5;
+    this.au.power(); this.au.say(upgrade, true, 0.08);
+  }
+
   activatePower() {
     const s = SLOTS[this.cursor]; if (!s) return;
     let ok = true;
@@ -306,22 +329,33 @@ export class Game {
     else if (s === "OPTION") { if (this.options < 4) this.options++; else ok = false; }
     else { if (this.shield <= 0) this.shield = 5; else ok = false; }
     if (ok) { this.cursor = -1; this.au.power(); this.au.say(s === "?" ? "shield" : s.toLowerCase(), true, 0.08); }
+    else this.au.say("noway");
   }
 
   activateSecondary() {
     if (this.secondary <= 0 || !this.player.alive) return;
     this.secondary--;
-    this.bullets.push({ x: this.player.x + 18, y: this.player.y + 5, vx: 4.8, vy: 0, dmg: HOMING_DAMAGE, r: 5, kind: "homing", color: "#95f0ff", dead: false });
-    this.au.charge(); this.au.say("locked");
+    this.bullets.push({ x: this.player.x + 20, y: this.player.y + 6, vx: 4.8, vy: 0, dmg: HOMING_DAMAGE, r: 9, kind: "homing", color: "#95f0ff", dead: false });
+    this.au.secondaryLaunch(); this.au.say("locked");
+  }
+
+  homingBlast(x: number, y: number, primary?: Enemy) {
+    this.explode(x, y, 3.6); this.au.secondaryBoom(); this.shake = Math.max(this.shake, 18); this.flash = Math.max(this.flash, 8);
+    for (let i = 0; i < 6; i++) this.blasts.push({ x: x + (hash(i + this.time) - 0.5) * 70, y: y + (hash(i + 19) - 0.5) * 55, life: 28 + i * 4, max: 28 + i * 4, scale: 1.2 + i * 0.12 });
+    for (const e of this.enemies) {
+      if (e === primary || e.hp <= 0 || Math.hypot(e.x - x, e.y - y) > HOMING_BLAST_RADIUS + e.r) continue;
+      e.hp -= HOMING_SPLASH_DAMAGE; e.hitFlash = 8;
+      if (e.hp <= 0) this.kill(e);
+    }
   }
 
   activateSpecial() {
     if (this.special <= 0 || !this.player.alive || this.specialT > 0 || this.nukeT > 0) return;
     this.special--;
     if (this.ship.special === "nuke") {
-      this.nukeT = NUKE_FRAMES; this.flash = 30; this.shake = 40; this.au.nuke();
+      this.nukeT = NUKE_FRAMES; this.flash = 30; this.shake = 40; this.au.nuke(); this.au.say("fuckyeah", true, 0.15);
       for (const e of this.enemies) if (e.kind === "boss") { e.hp -= e.maxHp * 0.12; if (e.hp <= 0) this.kill(e); }
-    } else { this.specialT = SPECIAL_FRAMES; this.au.power(); this.au.siren(); }
+    } else { this.specialT = SPECIAL_FRAMES; this.au.power(); this.au.siren(); this.au.say(this.ship.id === "us" ? "yeehaa" : "yesway", true, 0.15); }
   }
 
   optionPos(i: number): Vec | undefined { return this.trail[Math.min(this.trail.length - 1, (i + 1) * 16)]; }
@@ -365,6 +399,9 @@ export class Game {
     const prog = this.scroll / STAGE_LENGTH, st = this.stage, gy = groundY(st);
     this.spawnT = Math.max(34, 92 - prog * 30 - st * 6) * this.diff.spawn;
     const r = Math.random(), y = 40 + Math.random() * (gy - 100);
+    if (r < 0.14) { this.wave("interceptor", y, 2, 4); return; }
+    if (r < 0.25) { this.mk("stuka", W + 30, 36 + Math.random() * 65, 5, 10, 500, Math.random() < 0.35); return; }
+    if (r < 0.34) { this.mk("gunship", W + 45, 45 + Math.random() * 75, 10, 13, 900, true); return; }
     const noZep = !this.enemies.some((e) => e.kind === "zeppelin");
     if (st === 0) { // London
       if (r < 0.4) this.wave("plane", y, 2);
@@ -395,7 +432,7 @@ export class Game {
   wave(kind: Kind, y: number, hp: number, n = 5) { for (let i = 0; i < n; i++) this.mk(kind, W + 20 + i * 24, y, hp, 8, 100, i === n - 1); }
   mk(kind: Kind, x: number, y: number, hp: number, r: number, score: number, drop: boolean) {
     const h = (kind === "boss" || kind === "miniboss") ? hp : Math.max(1, Math.round(hp * this.diff.enemyHp));
-    this.enemies.push({ kind, x, y, baseY: y, hp: h, maxHp: h, t: Math.random() * 6, r, vx: 0, vy: 0, score, fire: (60 + Math.random() * 80) * this.diff.fireDelay, drop });
+    this.enemies.push({ kind, x, y, baseY: y, hp: h, maxHp: h, t: Math.random() * 6, r, vx: 0, vy: 0, score, fire: (60 + Math.random() * 80) * this.diff.fireDelay, drop, ...(kind === "boss" ? { special: 360 } : {}), telegraph: 0 });
   }
 
   updateEnemy(e: Enemy, dt: number) {
@@ -403,6 +440,9 @@ export class Game {
     e.t += dt; const p = this.player, gy = groundY(this.stage);
     const aim = () => Math.atan2(p.y - e.y, p.x - e.x);
     if (e.kind === "plane") { e.x -= 2.3 * dt; e.y = e.baseY + Math.sin(e.t * 0.05) * 22 + (e.x < W * 0.5 ? (p.y - e.y) * 0.01 : 0); }
+    else if (e.kind === "interceptor") { e.x -= 3.4 * dt; e.y += Math.max(-1.8, Math.min(1.8, (p.y - e.y) * 0.035)) * dt; }
+    else if (e.kind === "stuka") { e.x -= (e.x > W - 110 ? 1.3 : 2.1) * dt; if (e.x < W - 110) e.y = Math.min(gy - 20, e.y + 0.72 * dt); }
+    else if (e.kind === "gunship") { e.x = Math.max(W - 105, e.x - 0.75 * dt); e.y = e.baseY + Math.sin(e.t * 0.035) * 12; }
     else if (e.kind === "bomber") { e.x -= (e.x > W - 140 ? 1.2 : 0.55) * dt; e.y = e.baseY + Math.sin(e.t * 0.02) * 6; }
     else if (e.kind === "balloon") { e.x -= 1.1 * dt; e.y = e.baseY + Math.sin(e.t * 0.03) * 4; }
     else if (e.kind === "flak" || e.kind === "ship" || e.kind === "tank") { e.x -= 1.1 * dt; e.y = e.baseY + (e.kind === "ship" ? Math.sin(e.t * 0.05) : 0); }
@@ -420,6 +460,15 @@ export class Game {
       if (this.stage === 1) e.y = e.baseY + Math.sin(e.t * 0.04) * 1.5;
       else e.y = H / 2 - 10 + Math.sin(e.t * 0.016) * (this.stage === 2 ? 45 : 60);
       if (this.stage === 1 && Math.random() < 0.3) this.parts.push({ x: e.x + 10, y: e.y - 40, vx: 0.6, vy: -0.6, life: 40, max: 40, color: "#3a3a3a", size: 4 });
+    }
+    if (e.kind === "boss") {
+      if ((e.telegraph ?? 0) > 0) {
+        e.telegraph = Math.max(0, (e.telegraph ?? 0) - dt);
+        if (e.telegraph === 0) this.bossSpecial(e);
+        return;
+      }
+      e.special = (e.special ?? 360) - dt;
+      if (e.special <= 0) { e.telegraph = 80; e.special = (430 + this.stage * 35) * this.diff.fireDelay; this.au.siren(); return; }
     }
     e.fire -= dt;
     if (e.fire > 0 || e.x > W - 4 || !p.alive || this.nukeT > 0 || this.obstacles.some(o => o.cover && overlapsObstacle(e.x, e.y, 0, o))) return;
@@ -443,15 +492,32 @@ export class Game {
     else if (e.kind === "flak" || e.kind === "tank") { flak(0, -8); e.fire = 80 * fd; this.au.burst(0.08, 0.1, 900); }
     else if (e.kind === "ship") { flak(-10, -14); flak(10, -14); e.fire = 110 * fd; this.au.burst(0.1, 0.12, 700); }
     else if (e.kind === "balloon") e.fire = 9999;
-    else if (e.kind === "plane") { if (Math.random() < 0.25) shot(aim()); e.fire = 120 * fd; }
+    else if (e.kind === "plane" || e.kind === "interceptor") { if (Math.random() < (e.kind === "interceptor" ? 0.5 : 0.25)) shot(aim(), e.kind === "interceptor" ? "#ffcf60" : "#ff6b3d"); e.fire = (e.kind === "interceptor" ? 90 : 120) * fd; }
+    else if (e.kind === "stuka") { this.bullets.push({ x: e.x, y: e.y + 8, vx: Math.cos(Math.PI / 2 - 0.25) * s * 1.5, vy: Math.sin(Math.PI / 2 - 0.25) * s * 1.5, dmg: 1, r: 4, kind: "enemy", color: "#ffd23d", dead: false, arc: true }); e.fire = 110 * fd; }
+    else if (e.kind === "gunship") { for (let i = -1; i <= 1; i++) shot(aim() + i * 0.18, "#f48b55", s * 0.9); e.fire = 125 * fd; }
     else { shot(aim()); e.fire = (130 + Math.random() * 50) * fd; }
+  }
+
+  bossSpecial(e: Enemy) {
+    const s = enemyShotSpeed(this.stage, this.diff) * 1.08;
+    const shot = (a: number, oy = 0, arc = false) => this.bullets.push({ x: e.x - e.r * 0.6, y: e.y + oy, vx: Math.cos(a) * s, vy: Math.sin(a) * s, dmg: 1, r: 4, kind: "enemy", color: this.stage === 1 ? "#ffd23d" : "#ff6547", dead: false, arc });
+    if (this.stage === 0) {
+      for (let i = -6; i <= 6; i++) shot(Math.PI + i * 0.105, (i % 3 - 1) * 9);
+    } else if (this.stage === 1) {
+      for (let i = 0; i < 8; i++) shot(-2.35 + i * 0.16, -18, true);
+    } else if (this.stage === 2) {
+      for (let i = 0; i < 5; i++) this.mk("interceptor", e.x + 25 + i * 18, 45 + i * 32, 2, 7, 250, i === 4);
+    } else {
+      for (let i = 0; i < 5; i++) this.mk("v2", e.x - 35 + i * 14, Math.min(groundY(3), e.y + 28 + i * 3), 3, 7, 400, false);
+    }
+    this.au.boom(true); this.shake = Math.max(this.shake, 10);
   }
 
   kill(e: Enemy) {
     this.score += e.score;
     this.kills = this.time - this.killTime < 180 ? this.kills + 1 : 1; this.killTime = this.time;
     if (e.kind === "boss" || e.kind === "miniboss") this.au.say("bigdown", true);
-    else if (this.kills >= 3) { this.au.say((["yeah", "alright", "fuck", "holy"] as const)[Math.floor(Math.random() * 4)] ?? "yeah"); this.kills = 0; }
+    else if (this.kills >= 3) { this.au.say((["yeah", "alright", "fuck", "holy", "goddamn", "cowdung", "noway", "yesway", "yeehaa", "ohno", "fuckyeah"] as const)[Math.floor(Math.random() * 11)] ?? "yeah"); this.kills = 0; }
     else if (Math.random() < 0.15) this.au.say("down");
     if (this.score > this.hi) { this.hi = this.score; localStorage.setItem("starlance-hi", String(this.hi)); }
     const big = e.kind === "boss" || e.kind === "zeppelin" || e.kind === "ship" || e.kind === "bomber";
@@ -464,7 +530,7 @@ export class Game {
     }, i * 95);
     if (this.nukeT <= 0 || Math.random() < 0.15) this.au.boom(big);
     if (big) this.shake = e.kind === "boss" ? 34 : 10;
-    if (this.nukeT <= 0 && e.kind !== "boss" && e.kind !== "miniboss" && capsuleDrop(e.drop, Math.random())) this.caps.push({ x: e.x, y: Math.min(e.y, groundY(this.stage) - 12), t: 0, blue: Math.random() < 0.08 });
+    if (this.nukeT <= 0 && e.kind !== "boss" && e.kind !== "miniboss" && capsuleDrop(e.drop, Math.random())) this.caps.push({ x: e.x, y: Math.min(e.y, groundY(this.stage) - 12), t: 0, kind: dropKind(Math.random()) });
     if (e.kind === "miniboss") { this.miniOn = false; this.flash = 15; this.bullets = this.bullets.filter(b => b.kind !== "enemy"); }
     if (e.kind === "boss") {
       this.stageClearing = true;
@@ -487,7 +553,7 @@ export class Game {
     if (this.hp > 0) { p.inv = 90; this.shake = 8; this.au.armour(); this.spark(p.x, p.y); this.explode(p.x, p.y, 0.5); return; }
     this.explode(p.x, p.y, 2); this.au.die(); this.shake = 20;
     p.alive = false; p.respawn = 110; this.lives--; this.charge = 0; this.specialT = 0;
-    for (let i = 0; i < this.options; i++) { const o = this.optionPos(i); if (o) this.caps.push({ x: o.x, y: o.y, t: 0, blue: false }); }
+    for (let i = 0; i < this.options; i++) { const o = this.optionPos(i); if (o) this.caps.push({ x: o.x, y: o.y, t: 0, kind: "capsule" }); }
     this.losePowers();
   }
 
@@ -772,10 +838,13 @@ export class Game {
 
   drawCapsule(c: CanvasRenderingContext2D, u: Capsule) {
     const bob = Math.round(Math.sin(u.t * 0.12) * 2), x = Math.round(u.x), y = Math.round(u.y) + bob;
-    c.fillStyle = "#2a2018"; c.fillRect(x - 7, y - 5, 14, 10);
-    c.fillStyle = u.blue ? "#3d8cff" : "#ff7a1a"; c.fillRect(x - 6, y - 4, 12, 8);
-    c.fillStyle = u.blue ? "#9dd0ff" : "#ffd080"; c.fillRect(x - 5, y - 3, 6, 2);
-    c.fillStyle = "#c8a040"; c.fillRect(x - 8, y - 2, 2, 4); c.fillRect(x + 6, y - 2, 2, 4);
+    const colors: Record<DropKind, string> = { capsule: "#ff7a1a", blue: "#3d8cff", speed: "#f2d44f", missile: "#ef8b45", double: "#e9e4c8", cannon: "#ef5d4e", option: "#72c5ef", shield: "#71df9b", life: "#f3f0dc", secondary: "#9ce9f2", random: "#d68cf2" };
+    const labels: Record<DropKind, string> = { capsule: "", blue: "B", speed: "S", missile: "M", double: "D", cannon: "C", option: "O", shield: "?", life: "1UP", secondary: "H", random: "R" };
+    c.fillStyle = "#2a2018"; c.fillRect(x - 9, y - 6, 18, 12);
+    c.fillStyle = colors[u.kind]; c.fillRect(x - 8, y - 5, 16, 10);
+    c.fillStyle = "#fff4cf"; c.fillRect(x - 7, y - 4, 9, 2);
+    c.fillStyle = "#c8a040"; c.fillRect(x - 10, y - 2, 2, 4); c.fillRect(x + 8, y - 2, 2, 4);
+    if (labels[u.kind]) this.text(c, labels[u.kind], x, y + 3, labels[u.kind] === "1UP" ? 4 : 6, "#17212a", "center");
   }
 
   drawBullet(c: CanvasRenderingContext2D, b: Bullet) {
@@ -787,9 +856,11 @@ export class Game {
     }
     if (b.kind === "homing") {
       c.save(); c.translate(x, y); c.rotate(Math.atan2(b.vy, b.vx));
-      c.fillStyle = "#18252f"; c.fillRect(-8, -3, 15, 6); c.fillStyle = "#bfdee2"; c.fillRect(-6, -2, 11, 4);
-      c.fillStyle = "#fa6251"; c.fillRect(4, -1, 4, 2); c.fillStyle = "#91f0ff"; c.fillRect(-12, -1, 5, 2);
-      c.fillStyle = "#fffacb"; c.fillRect(-10, 0, 3, 1); c.restore(); return;
+      c.fillStyle = "#101b26"; c.fillRect(-16, -6, 29, 12); c.fillStyle = "#9db4bd"; c.fillRect(-14, -4, 24, 8);
+      c.fillStyle = "#e7f3e9"; c.fillRect(-10, -3, 17, 3); c.fillStyle = "#d84e3f"; c.fillRect(7, -3, 6, 6);
+      c.fillStyle = "#27343c"; c.fillRect(-13, -9, 6, 18); c.fillRect(3, -7, 4, 14);
+      c.fillStyle = "#91f0ff"; c.fillRect(-23, -3, 9, 6); c.fillStyle = "#fffacb"; c.fillRect(-21, -2, 7, 4);
+      c.fillStyle = "#ff8b36"; c.fillRect(-27, -1, 6, 2); c.restore(); return;
     }
     if (b.kind === "laser") { c.fillStyle = "#a04010"; c.fillRect(x - 10, y - 2, 18, 4); c.fillStyle = b.color; c.fillRect(x - 8, y - 1, 16, 2); c.fillStyle = "#fff"; c.fillRect(x + 4, y - 1, 4, 2); return; }
     if (b.kind === "missile") { c.fillStyle = "#5a5a50"; c.fillRect(x - 5, y - 1, 9, 3); c.fillStyle = "#303030"; c.fillRect(x + 3, y - 1, 2, 3); c.fillStyle = Math.random() < 0.5 ? "#ffe66d" : "#ff7a1a"; c.fillRect(x - 8, y, 3, 1); return; }
@@ -829,10 +900,15 @@ export class Game {
   drawEnemy(c: CanvasRenderingContext2D, e: Enemy) {
     const x = Math.round(e.x), y = Math.round(e.y), dmg = e.hp < e.maxHp && Math.floor(this.time / 3) % 2 === 0;
     const R = (cx: number, cy: number, w: number, h: number, col: string) => { c.fillStyle = col; c.fillRect(x + cx, y + cy, w, h); };
-    if (e.kind === "plane" || e.kind === "bomber" || e.kind === "zeppelin") {
-      drawCraft(c, e.kind === "zeppelin" ? "de" : "us", x, y, e.t, true, e.kind !== "plane");
+    if (e.kind === "plane" || e.kind === "interceptor" || e.kind === "stuka" || e.kind === "gunship" || e.kind === "bomber" || e.kind === "zeppelin") {
+      c.save();
+      if (e.kind === "interceptor") { c.translate(x, y); c.rotate(-0.12); c.scale(0.82, 0.82); drawCraft(c, "uk", 0, 0, e.t, true, false); }
+      else if (e.kind === "stuka") { c.translate(x, y); c.rotate(0.18); drawCraft(c, "us", 0, 0, e.t, true, false); c.fillStyle = "#252b2e"; c.fillRect(-8, 5, 5, 5); c.fillRect(4, 5, 5, 5); }
+      else if (e.kind === "gunship") { c.translate(x, y); c.scale(1.25, 1.25); drawCraft(c, "us", 0, 0, e.t, true, true); }
+      else drawCraft(c, e.kind === "zeppelin" ? "de" : "us", x, y, e.t, true, e.kind !== "plane");
+      c.restore();
       this.damageDetail(c, e, x, y);
-      if (e.kind !== "plane") this.hpBar(c, e, x - 24, y - 24, 48);
+      if (!["plane", "interceptor", "stuka"].includes(e.kind)) this.hpBar(c, e, x - 24, y - 24, 48);
       return;
     }
     if (e.kind === "miniboss") {
@@ -955,6 +1031,7 @@ export class Game {
     // boss hp bar with name
     c.fillStyle = "#200"; c.fillRect(W / 2 - 90, 24, 180, 5); c.fillStyle = "#ff3d3d"; c.fillRect(W / 2 - 90, 24, 180 * Math.max(0, e.hp / e.maxHp), 5);
     this.text(c, STAGES[this.stage]?.boss ?? "", W / 2, 38, 6, "#ffcf60", "center");
+    if ((e.telegraph ?? 0) > 0 && Math.floor(this.time / 5) % 2 === 0) this.text(c, `INCOMING: ${BOSS_SPECIALS[this.stage] ?? "SPECIAL"}`, W / 2, 51, 6, "#fff2a8", "center");
   }
 
   text(c: CanvasRenderingContext2D, s: string, x: number, y: number, size = 8, color = "#fff", align: CanvasTextAlign = "left") {
@@ -991,7 +1068,7 @@ export class Game {
       this.drawShip(c, "de", W / 2, 134, this.time);
       this.text(c, this.titleSel === 0 ? "> START" : "START", W / 2, 157, 9, this.titleSel === 0 ? "#ffe66d" : "#9aaeb4", "center");
       this.text(c, this.titleSel === 1 ? "> OPTIONS" : "OPTIONS", W / 2, 174, 8, this.titleSel === 1 ? "#ffe66d" : "#9aaeb4", "center");
-      this.text(c, "v1.5", W - 10, 258, 6, "#9aaeb4", "right");
+      this.text(c, "v1.6", W - 10, 258, 6, "#9aaeb4", "right");
       c.fillStyle = "rgba(0,0,0,0.6)"; c.fillRect(70, 180, W - 140, 64);
       this.text(c, "MOVE ARROWS/WASD/STICK   FIRE SPACE/Z/A", W / 2, 194, 6, "#c8c0b0", "center");
       this.text(c, "POWER X/B   SPECIAL C/RB   HOMING V/LB", W / 2, 208, 6, "#c8c0b0", "center");

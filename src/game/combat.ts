@@ -1,9 +1,25 @@
 import { STAGE_LENGTH } from './config';
 
 export const SECONDARY_AMMO = 3;
-export const HOMING_DAMAGE = 80;
+export const HOMING_DAMAGE = 140;
+export const HOMING_SPLASH_DAMAGE = 60;
+export const HOMING_BLAST_RADIUS = 58;
 export const MINIBOSS_AT = STAGE_LENGTH / 2;
-export const capsuleDrop = (marked: boolean, roll: number) => roll < (marked ? 0.2 : 0.01);
+export const capsuleDrop = (marked: boolean, roll: number) => roll < (marked ? 0.26 : 0.013);
+
+export const DIRECT_UPGRADES = ["speed", "missile", "double", "cannon", "option", "shield"] as const;
+export type DirectUpgrade = typeof DIRECT_UPGRADES[number];
+export type DropKind = "capsule" | "blue" | DirectUpgrade | "life" | "secondary" | "random";
+const DROP_TABLE: readonly [DropKind, number][] = [
+  ["capsule", 0.42], ["blue", 0.04], ["speed", 0.06], ["missile", 0.06],
+  ["double", 0.06], ["cannon", 0.06], ["option", 0.06], ["shield", 0.05],
+  ["life", 0.05], ["secondary", 0.08], ["random", 0.06],
+];
+export function dropKind(roll: number): DropKind {
+  let ceiling = 0;
+  for (const [kind, weight] of DROP_TABLE) { ceiling += weight; if (roll < ceiling) return kind; }
+  return "random";
+}
 export type Target = { x: number; y: number; hp: number; maxHp: number; r: number };
 export function biggestTarget<T extends Target>(enemies: readonly T[], width = 480): T | undefined {
   return enemies.filter(e => e.hp > 0 && e.x >= 0 && e.x <= width && e.y >= 0 && e.y <= 270)

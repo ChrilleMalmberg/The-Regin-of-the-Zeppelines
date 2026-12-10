@@ -20,8 +20,8 @@ describe("difficulty", () => {
 });
 
 describe("extended stages and tougher bosses", () => {
-  it("doubles the original stage length before boss arrival", () => {
-    expect(STAGE_LENGTH).toBe(3000 * 2);
+  it("extends the v1.3 stage length by exactly 25 percent before boss arrival", () => {
+    expect(STAGE_LENGTH).toBe(6000 * 1.25);
   });
   it("doubles every boss hull while preserving difficulty scaling", () => {
     const original = [240, 320, 380, 480];

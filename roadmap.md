@@ -1,8 +1,8 @@
-# v1.5 combat update
-- [x] Add crash, pickup, upgrade and pilot radio voices with audio options.
-- [x] Reduce capsule drops and redesign retro projectiles.
-- [x] Add destructible cover, obstacles and ground forces.
-- [x] Add halfway minibosses and three homing missiles per aircraft.
-- [x] Test combat rules and verify keyboard/controller gameplay.
-- [x] Add and verify Norway mountain passes, Berlin castle cover and France's destructible Eiffel Tower.
-- [x] Package and verify the offline Windows v1.5 download (Windows executable itself untested in this Linux environment).
+# v1.6 combat and audio update
+- [x] Enlarge homing missiles and add a heavy launch, blast and area damage.
+- [x] Raise drops by 30 percent and add direct upgrades, extra lives, missile refills and random upgrades.
+- [x] Extend stages by 25 percent, add four boss special attacks and more small-enemy variants.
+- [x] Record British, Texan and German pilot voices, including all new radio phrases.
+- [x] Create and verify the Mega Drive-style 1941 anthem march with sung historical lyrics.
+- [x] Verify combat, national voices, title playback and boss specials in the browser.
+- [ ] Package and verify the offline Windows v1.6 download.

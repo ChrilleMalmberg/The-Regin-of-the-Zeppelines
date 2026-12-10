@@ -8,6 +8,8 @@ export const GUN_SOUNDS: Record<ShipId, ImpactSound> = {
 };
 export const SHIP_CRASH: ImpactSound = { duration: 0.6, bodyHz: 72, body: 1.25, crack: 1, metal: 0.9, decay: 0.14, gain: 0.85 };
 export const ENEMY_GUN: ImpactSound = { duration: 0.13, bodyHz: 190, body: 0.65, crack: 0.9, metal: 0.25, decay: 0.027, gain: 0.23 };
+export const HOMING_LAUNCH: ImpactSound = { duration: 0.48, bodyHz: 105, body: 1.15, crack: 0.9, metal: 0.4, decay: 0.1, gain: 0.8 };
+export const HOMING_EXPLOSION: ImpactSound = { duration: 1.25, bodyHz: 48, body: 1.45, crack: 1.2, metal: 1.05, decay: 0.28, gain: 1 };
 export function hitSound(boss: boolean, heavy: boolean): ImpactSound {
   return boss
     ? { duration: heavy ? 0.52 : 0.38, bodyHz: heavy ? 65 : 88, body: heavy ? 1.25 : 1.1, crack: 0.9, metal: 0.68, decay: heavy ? 0.13 : 0.095, gain: heavy ? 0.8 : 0.72 }

@@ -3,7 +3,7 @@ import { AUDIO_DEFAULTS, SECONDARY_AMMO, HOMING_DAMAGE, MINIBOSS_AT, capsuleDrop
 import { STAGE_LENGTH } from '../game/config';
 
 describe('v1.5 combat rules', () => {
-  it('gives every aircraft three strong secondary missiles', () => { expect(SECONDARY_AMMO).toBe(3); expect(HOMING_DAMAGE).toBe(80); });
+  it('gives every aircraft three strong secondary missiles', () => { expect(SECONDARY_AMMO).toBe(3); expect(HOMING_DAMAGE).toBe(140); });
   it('targets the biggest living enemy actually on screen', () => {
     const small = { x: 100, y: 90, hp: 2, maxHp: 2, r: 8 };
     const big = { x: 300, y: 100, hp: 100, maxHp: 100, r: 32 };
@@ -14,10 +14,10 @@ describe('v1.5 combat rules', () => {
     const velocity = steerMissile(50, 50, 4, 0, { x: 100, y: 100, hp: 3, maxHp: 3, r: 5 }, 1);
     expect(velocity.vy).toBeGreaterThan(0); expect(velocity.vx).toBeLessThan(4);
   });
-  it('places each miniboss halfway through the extended stage', () => { expect(MINIBOSS_AT).toBe(STAGE_LENGTH / 2); expect(MINIBOSS_AT).toBe(3000); });
-  it('reduces marked capsule drops to 20 percent and incidental drops to 1 percent', () => {
-    expect(capsuleDrop(true, 0.19)).toBe(true); expect(capsuleDrop(true, 0.2)).toBe(false);
-    expect(capsuleDrop(false, 0.009)).toBe(true); expect(capsuleDrop(false, 0.01)).toBe(false);
+  it('places each miniboss halfway through the extended stage', () => { expect(MINIBOSS_AT).toBe(STAGE_LENGTH / 2); expect(MINIBOSS_AT).toBe(3750); });
+  it('raises marked capsule drops to 26 percent and incidental drops to 1.3 percent', () => {
+    expect(capsuleDrop(true, 0.259)).toBe(true); expect(capsuleDrop(true, 0.26)).toBe(false);
+    expect(capsuleDrop(false, 0.0129)).toBe(true); expect(capsuleDrop(false, 0.013)).toBe(false);
   });
   it('makes intact cover solid and destroyed cover passable', () => {
     const wall = { x: 80, y: 180, w: 25, h: 60, hp: 10, maxHp: 10, cover: true };

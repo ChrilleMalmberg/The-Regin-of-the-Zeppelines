@@ -1,8 +1,9 @@
 import { type ShipId } from "./config";
-import { GUN_SOUNDS, SHIP_CRASH, ENEMY_GUN, hitSound, renderImpact, type ImpactSound } from "./audio-effects";
+import { GUN_SOUNDS, SHIP_CRASH, ENEMY_GUN, HOMING_LAUNCH, HOMING_EXPLOSION, hitSound, renderImpact, type ImpactSound } from "./audio-effects";
 import { AUDIO_DEFAULTS } from "./combat";
 import { decodeSegaPCM, renderFM, SCORES, scoreStep, type Instrument } from "./audio-score";
 import { SEGA_PCM } from "./sega-pcm";
+import { PILOT_LINES, PILOT_SHIPS } from "./voices";
 
 const hz = (midi: number) => 440 * 2 ** ((midi - 69) / 12);
 const N = (semi: number) => hz(semi + 60);
@@ -17,7 +18,11 @@ export class GameAudio {
   private voiceBus: GainNode | null = null;
   levels = { ...AUDIO_DEFAULTS };
   private voices = new Map<string, AudioBuffer>();
+  voiceShip: ShipId = "uk";
   private voiceReady: Promise<void> | null = null;
+  private titleBuffer: AudioBuffer | null = null;
+  private titleSource: AudioBufferSourceNode | null = null;
+  private titleReady: Promise<void> | null = null;
   private voiceSource: AudioBufferSourceNode | null = null;
   private nextVoice = 0;
   private lastEnemyGun = -1;
@@ -55,6 +60,7 @@ export class GameAudio {
       this.effectsBus = c.createGain(); this.effectsBus.gain.value = this.levels.effects; this.effectsBus.connect(master);
       this.voiceBus = c.createGain(); this.voiceBus.gain.value = this.levels.voice; this.voiceBus.connect(master);
       this.voiceReady = this.loadVoices(c);
+      this.titleReady = this.loadTitle(c);
       const b = c.createBuffer(1, c.sampleRate * 3, c.sampleRate), d = b.getChannelData(0);
       let seed = 731;
       for (let i = 0; i < d.length; i++) { seed = (seed * 1664525 + 1013904223) >>> 0; d[i] = seed / 2147483648 - 1; }
@@ -84,21 +90,32 @@ export class GameAudio {
     if (bus && this.ctx) bus.gain.setTargetAtTime(this.levels[channel], this.ctx.currentTime, 0.02);
     try { localStorage.setItem("zeppelines-audio", JSON.stringify(this.levels)); } catch { /* storage may be unavailable */ }
   }
+  setShip(id: ShipId) { this.voiceShip = id; }
+  private async loadTitle(c: AudioContext) {
+    try {
+      const response = await fetch("/audio/title-anthem-1941.wav");
+      if (!response.ok) return;
+      const buffer = await c.decodeAudioData(await response.arrayBuffer());
+      if (this.ctx === c) this.titleBuffer = buffer;
+    } catch { /* the FM title arrangement remains as an offline fallback */ }
+  }
   private async loadVoices(c: AudioContext) {
-    await Promise.all(["warning", "pickup", "missile", "down", "speed", "double", "cannon", "option", "shield", "yeah", "alright", "fuck", "holy", "locked", "bigdown"].map(async name => {
+    await Promise.all(PILOT_SHIPS.flatMap(ship => PILOT_LINES.map(async name => {
       try {
-        const response = await fetch(`/audio/pilot-${name}.wav`);
+        let response = await fetch(`/audio/pilot-${ship}-${name}.wav`);
+        if (!response.ok) response = await fetch(`/audio/pilot-${name}.wav`);
         if (!response.ok) return;
         const buffer = await c.decodeAudioData(await response.arrayBuffer());
-        if (this.ctx === c) this.voices.set(name, buffer);
+        if (this.ctx === c) this.voices.set(`${ship}:${name}`, buffer);
       } catch { /* sound effects still work if a clip cannot load */ }
-    }));
+    })));
   }
   say(name: string, priority = false, delay = 0) {
     const c = this.ctx; if (!c || (!priority && c.currentTime < this.nextVoice)) return;
     this.nextVoice = c.currentTime + (priority ? 3 : 4);
+    const ship = this.voiceShip;
     const play = () => {
-      const buffer = this.voices.get(name), bus = this.voiceBus;
+      const buffer = this.voices.get(`${ship}:${name}`), bus = this.voiceBus;
       if (!buffer || !bus || this.ctx !== c) return;
       if (priority && this.voiceSource) { try { this.voiceSource.stop(); } catch { /* ended */ } }
       const source = c.createBufferSource(); source.buffer = buffer; source.connect(bus);
@@ -109,6 +126,8 @@ export class GameAudio {
     if (this.voices.has(name)) play(); else void this.voiceReady?.then(play);
   }
   crash() { this.impact("player-crash", SHIP_CRASH, this.ctx?.currentTime ?? 0); }
+  secondaryLaunch() { this.impact("homing-launch", HOMING_LAUNCH, this.ctx?.currentTime ?? 0); }
+  secondaryBoom() { this.impact("homing-explosion", HOMING_EXPLOSION, this.ctx?.currentTime ?? 0); }
   enemyGun() {
     const t = this.ctx?.currentTime ?? 0; if (t - this.lastEnemyGun < 0.12) return;
     this.lastEnemyGun = t; this.impact("enemy-gun", ENEMY_GUN, t);
@@ -194,14 +213,24 @@ export class GameAudio {
   die() { this.boom(true); this.fm(680, 1.2, 1.41, 12, 0.24, 0, -640); }
   siren() { const t = this.ctx?.currentTime ?? 0; for (let i = 0; i < 4; i++) this.fm(i % 2 ? 660 : 330, 0.28, 1, 2.5, 0.11, t + i * 0.3, i % 2 ? -240 : 240); }
 
+  private startTitle() {
+    const c = this.ctx, bus = this.musicBus;
+    if (!c || !bus || !this.titleBuffer || this.titleSource || this.music !== 4) return;
+    this.clearMusic();
+    const source = c.createBufferSource(); source.buffer = this.titleBuffer; source.loop = true; source.connect(bus);
+    this.titleSource = source; source.onended = () => { source.disconnect(); if (this.titleSource === source) this.titleSource = null; };
+    source.start();
+  }
+  private stopTitle() { if (this.titleSource) { try { this.titleSource.stop(); } catch { /* already ended */ } } this.titleSource = null; }
   playSong(i: number) { if (this.music === i) return; this.stopSong(); this.music = i; this.step = 0; this.boss = false; this.nextT = (this.ctx?.currentTime ?? 0) + 0.05; }
   private clearMusic() { for (const source of this.musicSources) { try { source.stop(); } catch { /* already ended */ } } this.musicSources.clear(); }
-  stopSong() { this.music = -1; this.clearMusic(); }
+  stopSong() { this.music = -1; this.clearMusic(); this.stopTitle(); }
   tick(paused = false, boss = false) {
     const c = this.ctx, song = SCORES[this.music]; if (!c || !song) return;
-    if (paused !== this.paused) { this.paused = paused; this.clearMusic(); this.nextT = c.currentTime + 0.03; }
+    if (paused !== this.paused) { this.paused = paused; this.clearMusic(); this.stopTitle(); this.nextT = c.currentTime + 0.03; }
     if (paused) return;
     if (boss !== this.boss) { this.boss = boss; this.clearMusic(); this.step = 128; this.nextT = c.currentTime + 0.03; }
+    if (this.music === 4 && this.titleBuffer) { this.startTitle(); return; }
     const dt = 60 / (song.bpm + (boss ? 12 : 0)) / 4;
     if (this.nextT < c.currentTime - 0.2) this.nextT = c.currentTime;
     while (this.nextT < c.currentTime + 0.12) {
@@ -213,5 +242,5 @@ export class GameAudio {
       this.step++; this.nextT += dt;
     }
   }
-  dispose() { this.stopSong(); const c = this.ctx; this.ctx = null; this.voices.clear(); this.tones.clear(); this.impacts.clear(); this.drums.clear(); if (c) void c.close(); }
+  dispose() { this.stopSong(); const c = this.ctx; this.ctx = null; this.titleBuffer = null; this.voices.clear(); this.tones.clear(); this.impacts.clear(); this.drums.clear(); if (c) void c.close(); }
 }

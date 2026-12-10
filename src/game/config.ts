@@ -2,7 +2,8 @@
 export const FPS = 60;
 export const SPECIAL_FRAMES = 30 * FPS; // 30 second specials
 export const NUKE_FRAMES = 5 * FPS; // each mini nuke clears the screen for 5 seconds
-export const STAGE_LENGTH = 6000; // double the original 3000-unit flight before the boss
+export const STAGE_LENGTH = 7500; // v1.6: 25% longer than the 6000-unit v1.3 flight before the boss
+export const BOSS_SPECIALS = ["SKY BARRAGE", "FJORD BROADSIDE", "ACE SWARM", "V2 SALVO"] as const;
 
 export type ShipId = "uk" | "us" | "de";
 export type Special = "cloak" | "fury" | "nuke";

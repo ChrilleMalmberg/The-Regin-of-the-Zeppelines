@@ -1,0 +1,9 @@
+Title anthem source and modifications
+
+Melody: Joseph Haydn, "Gott erhalte Franz den Kaiser" (1797), public domain.
+Lyrics: August Heinrich Hoffmann von Fallersleben, first stanza of "Das Lied der Deutschen" (1841), public domain.
+Score source: Eusebius Mandyczewski arrangement, Mutopia Project, typeset by Klaus Rettinghaus (2014), Creative Commons Attribution 4.0 International.
+Source: https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=638
+License: https://creativecommons.org/licenses/by/4.0/
+
+v1.6 modifications: 112 BPM chiptune marching-band arrangement, synthesized FM brass and bass, Sega ADPCM percussion, and an AI-generated German choir processed for a retro radio/chip timbre. This is a newly synthesized recording, not a sample of a historical performance.

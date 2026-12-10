@@ -3,7 +3,7 @@ import { GUN_SOUNDS, SHIP_CRASH, ENEMY_GUN, HOMING_LAUNCH, HOMING_EXPLOSION, hit
 import { AUDIO_DEFAULTS } from "./combat";
 import { decodeSegaPCM, renderFM, SCORES, scoreStep, type Instrument } from "./audio-score";
 import { SEGA_PCM } from "./sega-pcm";
-import { CORE_PILOT_LINES, PILOT_LINES, PILOT_SHIPS } from "./voices";
+import { CORE_PILOT_LINES, PILOT_LINES, PILOT_SHIPS, SHOUT_LINES } from "./voices";
 
 const hz = (midi: number) => 440 * 2 ** ((midi - 69) / 12);
 const N = (semi: number) => hz(semi + 60);
@@ -100,7 +100,7 @@ export class GameAudio {
     } catch { /* the FM title arrangement remains as an offline fallback */ }
   }
   private async loadVoices(c: AudioContext) {
-    await Promise.all(PILOT_SHIPS.flatMap(ship => (ship === "de" ? PILOT_LINES : CORE_PILOT_LINES).map(async name => {
+    await Promise.all(PILOT_SHIPS.flatMap(ship => (ship === "de" ? [...PILOT_LINES] : [...CORE_PILOT_LINES, ...SHOUT_LINES]).map(async name => {
       try {
         let response = await fetch(`/audio/pilot-${ship}-${name}.wav`);
         if (!response.ok) response = await fetch(`/audio/pilot-${name}.wav`);

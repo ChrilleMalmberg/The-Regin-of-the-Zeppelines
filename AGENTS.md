@@ -41,3 +41,5 @@ use the editor.
 - Secondary targeting, cover collisions, capsule probability and halfway encounter rules live in combat.ts with concrete regression tests so combat balancing stays independent of drawing.
 - Pilot radio clips are bundled locally for offline play; voice line names and nation mappings live in voices.ts, with British, Texan and German variants selected by ship. Music, effects and voice use separate gain buses with persisted player settings, and the sung title anthem is a bundled PCM track with an FM fallback.
 - Stage obstacle layouts and landmark collision profiles stay in combat.ts with tests, so visible mountain corridors and destructible landmarks use the same rules as gameplay.
+
+- Stage music is chosen through stageSong() in config.ts (title anthem keeps slot 4, the Warsaw finale is slot 5), so adding stages never shifts the title track.

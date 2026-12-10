@@ -40,8 +40,8 @@ export function stageObstacles(stage: number, distance: number): Obstacle[] {
     return [make(22, 100, gapTop - 22, 240, false, 'mountain', true), make(gapBottom, 100, ground - gapBottom, 240, false, 'mountain')];
   }
   if (stage === 2 && index === 4) return [make(48, 94, 198, 160, false, 'eiffel')];
-  const cover = index % 2 === 0, h = stage === 3 ? (cover ? 74 : 100) : (cover ? 44 : 65);
-  return [make(ground - h, stage === 3 ? 64 : cover ? 46 : 30, h, cover ? 24 : 70, cover, 'wall')];
+  const cover = index % 2 === 0, h = stage >= 3 ? (cover ? 74 : 100) : (cover ? 44 : 65);
+  return [make(ground - h, stage >= 3 ? 64 : cover ? 46 : 30, h, cover ? 24 : 70, cover, 'wall')];
 }
 export function overlapsObstacle(x: number, y: number, r: number, o: Obstacle) {
   if (o.hp <= 0 || y + r <= o.y || y - r >= o.y + o.h) return false;

@@ -1,8 +1,9 @@
 // The Reign of the Zeppelines: 16-bit WW2 dieselpunk side-scrolling shoot 'em up (canvas 2D + WebAudio FM synth).
-import { SHIPS, DIFFS, STAGES, UK, MEDIUM, SPECIAL_FRAMES, NUKE_FRAMES, STAGE_LENGTH, BOSS_SPECIALS, bossHealth, enemyShotSpeed, armourAfterHit, type Ship, type Diff, type ShipId } from "./config";
+import { SHIPS, DIFFS, STAGES, UK, MEDIUM, SPECIAL_FRAMES, NUKE_FRAMES, STAGE_LENGTH, BOSS_SPECIALS, bossHealth, stageSong, enemyShotSpeed, armourAfterHit, type Ship, type Diff, type ShipId } from "./config";
 
 import { RENDER_SCALE, FIRE, METAL, drawCraft, impactProfile } from "./visuals";
 import { GameAudio } from "./audio";
+import { GERMAN_LAUGHS, SHOUT_LINES } from "./voices";
 import { SECONDARY_AMMO, HOMING_DAMAGE, HOMING_SPLASH_DAMAGE, HOMING_BLAST_RADIUS, MINIBOSS_AT, DIRECT_UPGRADES, capsuleDrop, dropKind, biggestTarget, steerMissile, overlapsObstacle, stageObstacles, type Obstacle, type DropKind, type DirectUpgrade } from "./combat";
 
 export const W = 480;
@@ -32,9 +33,9 @@ export class Game {
   ctx: CanvasRenderingContext2D;
   input = new Set<string>();
   au = new GameAudio();
-  state: "title" | "select" | "diff" | "intro" | "play" | "pause" | "over" | "win" | "settings" = "title";
+  state: "title" | "stages" | "select" | "diff" | "intro" | "play" | "pause" | "over" | "win" | "settings" = "title";
   settingsReturn: "title" | "pause" = "title";
-  settingsSel = 0; titleSel = 0;
+  settingsSel = 0; titleSel = 0; stageSel = 0; startStage = 0;
   secondary = SECONDARY_AMMO; miniDone = false; miniOn = false; stageClearing = false;
   obstacles: Obstacle[] = []; obstacleAt = 550; kills = 0; killTime = -999;
   shipSel = 0; diffSel = 1;
@@ -86,10 +87,19 @@ export class Game {
       if (k === "back" || k === "pause" || k === "settings" || ((k === "start" || k === "fire") && this.settingsSel === 3)) this.state = this.settingsReturn;
       return;
     }
-    if (s === "title" && (k === "up" || k === "down")) { this.titleSel = 1 - this.titleSel; this.au.menu(); return; }
-    if (s === "title" && this.titleSel === 1 && (k === "start" || k === "fire")) { this.settingsReturn = "title"; this.state = "settings"; this.au.ensure(); this.au.playSong(4); return; }
+    if (s === "title" && (k === "up" || k === "down")) { this.titleSel = (this.titleSel + (k === "down" ? 1 : 2)) % 3; this.au.menu(); return; }
+    if (s === "title" && this.titleSel === 1 && (k === "start" || k === "fire")) { this.state = "stages"; this.au.ensure(); this.au.menu(); this.au.playSong(4); return; }
+    if (s === "stages") {
+      const n = STAGES.length;
+      if (k === "up" || k === "left") { this.stageSel = (this.stageSel + n - 1) % n; this.au.menu(); }
+      if (k === "down" || k === "right") { this.stageSel = (this.stageSel + 1) % n; this.au.menu(); }
+      if (k === "fire" || k === "start") { this.startStage = this.stageSel; this.state = "select"; this.au.power(); }
+      if (k === "back" || k === "power") this.state = "title";
+      return;
+    }
+    if (s === "title" && this.titleSel === 2 && (k === "start" || k === "fire")) { this.settingsReturn = "title"; this.state = "settings"; this.au.ensure(); this.au.playSong(4); return; }
     if (s === "pause" && (k === "fire" || k === "power")) { this.settingsReturn = "pause"; this.state = "settings"; return; }
-    if (s === "title") { if (k === "start" || k === "fire") { this.state = "select"; this.au.menu(); this.au.playSong(4); } return; }
+    if (s === "title") { if (k === "start" || k === "fire") { this.startStage = 0; this.state = "select"; this.au.menu(); this.au.playSong(4); } return; }
     if (s === "select") {
       if (k === "left" || k === "up") { this.shipSel = (this.shipSel + 2) % 3; this.au.setShip((SHIPS[this.shipSel] ?? UK).id); this.au.menu(); }
       if (k === "right" || k === "down") { this.shipSel = (this.shipSel + 1) % 3; this.au.setShip((SHIPS[this.shipSel] ?? UK).id); this.au.menu(); }
@@ -144,7 +154,7 @@ export class Game {
   reset() {
     this.ship = SHIPS[this.shipSel] ?? UK; this.diff = DIFFS[this.diffSel] ?? MEDIUM;
     this.au.setShip(this.ship.id);
-    this.lives = this.diff.lives; this.score = 0; this.stage = 0; this.losePowers();
+    this.lives = this.diff.lives; this.score = 0; this.stage = Math.max(0, Math.min(STAGES.length - 1, this.startStage)); this.losePowers();
     this.beginStage();
   }
   losePowers() { this.cursor = -1; this.speed = 0; this.missile = false; this.weapon = "shot"; this.options = 0; this.shield = 0; }
@@ -155,7 +165,7 @@ export class Game {
     this.hp = this.ship.hp; this.special = this.ship.charges; this.specialT = 0; this.nukeT = 0;
     this.secondary = SECONDARY_AMMO; this.miniDone = false; this.miniOn = false; this.stageClearing = false; this.obstacles = []; this.obstacleAt = 550;
     this.scroll = 0; this.spawnT = 60; this.bossOn = false; this.input.clear();
-    this.au.playSong(this.stage); if (this.stage === 0) this.au.siren();
+    this.au.playSong(stageSong(this.stage)); if (this.stage === 0 || this.stage === 4) this.au.siren();
   }
 
   loop = (now: number) => {
@@ -421,6 +431,13 @@ export class Game {
       else if (r < 0.78) this.mk("bomber", W + 30, 40 + Math.random() * 90, 16, 16, 800, true);
       else if (r < 0.9 || !noZep) for (let i = 0; i < 2; i++) this.mk("balloon", W + 20 + i * 60, 50 + Math.random() * 90, 6, 10, 200, false);
       else this.mk("zeppelin", W + 70, 50 + Math.random() * 60, 46, 34, 2000, true);
+    } else if (st === 4) { // Warszawa finale: everything at once
+      if (r < 0.4) this.wave("plane", y, 3, 6);
+      else if (r < 0.52) this.mk("v2", 160 + Math.random() * 280, gy, 3, 7, 400, false);
+      else if (r < 0.66) this.mk("flak", W + 20, gy - 8, 11, 10, 300, Math.random() < 0.4);
+      else if (r < 0.8) this.mk("bomber", W + 30, 40 + Math.random() * 90, 20, 16, 800, true);
+      else if (noZep && prog > 0.08) this.mk("zeppelin", W + 70, 50 + Math.random() * 60, 54, 34, 2000, true);
+      else this.wave("interceptor", y, 2, 5);
     } else { // Berlin
       if (r < 0.36) this.wave("plane", y, 3, 6);
       else if (r < 0.56) this.mk("v2", 160 + Math.random() * 280, gy, 3, 7, 400, false);
@@ -456,7 +473,7 @@ export class Game {
     } else if (e.kind === "miniboss") {
       e.x = Math.max(W - 95, e.x - dt); e.y = 112 + Math.sin(e.t * 0.02) * 45;
     } else { // boss
-      if (e.x > W - (this.stage === 3 ? 120 : 100)) e.x -= 0.7 * dt;
+      if (e.x > W - (this.stage >= 3 ? 120 : 100)) e.x -= 0.7 * dt;
       if (this.stage === 1) e.y = e.baseY + Math.sin(e.t * 0.04) * 1.5;
       else e.y = H / 2 - 10 + Math.sin(e.t * 0.016) * (this.stage === 2 ? 45 : 60);
       if (this.stage === 1 && Math.random() < 0.3) this.parts.push({ x: e.x + 10, y: e.y - 40, vx: 0.6, vy: -0.6, life: 40, max: 40, color: "#3a3a3a", size: 4 });
@@ -485,7 +502,7 @@ export class Game {
       else if (phase === 0) for (let i = -2; i <= 2; i++) shot(Math.PI + i * 0.22);
       else if (phase === 1) for (let i = 0; i < 3; i++) shot(a + (i - 1) * 0.14, "#ff3d3d", s * 1.2);
       else for (let i = 0; i < 10; i++) shot((i / 10) * Math.PI * 2 + e.t * 0.05, "#ffd23d", s, 0);
-      if (this.stage === 3 && Math.random() < 0.35) this.mk("v2", e.x - 20, e.y + 20, 3, 7, 400, false);
+      if (this.stage >= 3 && Math.random() < 0.35) this.mk("v2", e.x - 20, e.y + 20, 3, 7, 400, false);
       if (this.stage === 2 && Math.random() < 0.25) this.wave("plane", e.y, 2, 3);
       e.fire = (e.hp < e.maxHp / 2 ? 42 : 60) * fd;
     } else if (e.kind === "zeppelin") { for (let i = 0; i < 3; i++) shot(aim() + (i - 1) * 0.25); e.fire = 95 * fd; }
@@ -507,6 +524,10 @@ export class Game {
       for (let i = 0; i < 8; i++) shot(-2.35 + i * 0.16, -18, true);
     } else if (this.stage === 2) {
       for (let i = 0; i < 5; i++) this.mk("interceptor", e.x + 25 + i * 18, 45 + i * 32, 2, 7, 250, i === 4);
+    } else if (this.stage === 4) { // Inferno storm: double fan plus rockets
+      for (let i = -8; i <= 8; i++) shot(Math.PI + i * 0.09, (i % 2) * 12);
+      for (let i = 0; i < 6; i++) shot(-2.4 + i * 0.15, -20, true);
+      for (let i = 0; i < 3; i++) this.mk("v2", e.x - 30 + i * 16, Math.min(groundY(4), e.y + 30), 3, 7, 400, false);
     } else {
       for (let i = 0; i < 5; i++) this.mk("v2", e.x - 35 + i * 14, Math.min(groundY(3), e.y + 28 + i * 3), 3, 7, 400, false);
     }
@@ -516,14 +537,18 @@ export class Game {
   kill(e: Enemy) {
     this.score += e.score;
     this.kills = this.time - this.killTime < 180 ? this.kills + 1 : 1; this.killTime = this.time;
-    if (e.kind === "boss" || e.kind === "miniboss") this.au.say(this.ship.id === "de" ? "laugh" : "bigdown", true);
+    if (e.kind === "boss" || e.kind === "miniboss") this.au.say(this.ship.id === "de" ? (GERMAN_LAUGHS[Math.floor(Math.random() * GERMAN_LAUGHS.length)] ?? "laugh") : "bigdown", true);
     else if (this.kills >= 3) {
-      const german = ["teufel", "schweinehund", "schwachsinnige", "nein", "fuehrer", "runterholen", "reich", "laugh", "fuckyeah"];
-      const international = ["yeah", "alright", "fuck", "holy", "goddamn", "cowdung", "noway", "yesway", "yeehaa", "ohno", "fuckyeah"];
+      const german = ["teufel", "schweinehund", "schwachsinnige", "nein", "fuehrer", "runterholen", "reich", "laugh", "laugh2", "laugh3", "ja", "punkte", "tod", "toeten", "fuckyeah"];
+      const international = ["yeah", "alright", "fuck", "holy", "goddamn", "cowdung", "noway", "yesway", "yeehaa", "ohno", "fuckyeah", ...SHOUT_LINES, ...SHOUT_LINES];
       const lines = this.ship.id === "de" ? german : international;
       this.au.say(lines[Math.floor(Math.random() * lines.length)] ?? "yeah"); this.kills = 0;
     }
-    else if (Math.random() < 0.15) this.au.say("down");
+    else if (Math.random() < 0.15) {
+      const de = ["ja", "punkte", "tod", "toeten", "down"], other = ["down", ...SHOUT_LINES];
+      const pool = this.ship.id === "de" ? de : other;
+      this.au.say(pool[Math.floor(Math.random() * pool.length)] ?? "down");
+    }
     if (this.score > this.hi) { this.hi = this.score; localStorage.setItem("starlance-hi", String(this.hi)); }
     const big = e.kind === "boss" || e.kind === "zeppelin" || e.kind === "ship" || e.kind === "bomber";
     this.explode(e.x, e.y, big ? 3 : 1);
@@ -602,10 +627,10 @@ export class Game {
     c.save(); c.scale(RENDER_SCALE, RENDER_SCALE);
     c.save();
     if (this.shake > 0) c.translate(Math.round((Math.random() - 0.5) * this.shake * 0.5), Math.round((Math.random() - 0.5) * this.shake * 0.5));
-    const menu = this.state === "title" || this.state === "select" || this.state === "diff" || (this.state === "settings" && this.settingsReturn === "title");
+    const menu = this.state === "title" || this.state === "stages" || this.state === "select" || this.state === "diff" || (this.state === "settings" && this.settingsReturn === "title");
     if (menu) this.bgWall(c);
     else {
-      [this.bgLondon, this.bgNorway, this.bgParis, this.bgBerlin][this.stage]?.call(this, c);
+      [this.bgLondon, this.bgNorway, this.bgParis, this.bgBerlin, this.bgWarsaw][this.stage]?.call(this, c);
       for (const u of this.caps) this.drawCapsule(c, u);
       for (const e of this.enemies) this.drawEnemy(c, e);
       for (const o of this.obstacles) this.drawObstacle(c, o);
@@ -784,13 +809,42 @@ export class Game {
     }
   }
 
+  bgWarsaw(c: CanvasRenderingContext2D) {
+    // Burning Warsaw at night: blood-red sky, ruined old town, the castle clock tower and Sigismund's column.
+    this.grad(c, ["#08040a", "#160610", "#2a0a12", "#440e12", "#641810", "#8a2810", "#b23e12", "#6a200e"]);
+    const glow = 0.25 + Math.sin(this.time * 0.05) * 0.08; c.fillStyle = `rgba(255,90,20,${glow})`; c.fillRect(0, H - 110, W, 90);
+    for (let i = 0; i < 7; i++) { const x = ((i * 83 - this.scroll * 0.15) % 600 + 600) % 600 - 60; c.fillStyle = "rgba(12,6,8,0.55)"; for (let k = 0; k < 7; k++) c.fillRect(x + Math.sin(this.time * 0.02 + k + i) * 7 - k * 5, 170 - k * 24, 24 + k * 7, 24); }
+    this.searchlights(c, H - 30, 4, 0.05);
+    const u = this.scroll * 0.3, wd = 70, st = Math.floor(u / wd);
+    for (let i = -1; i < W / wd + 3; i++) {
+      const n = st + i, x = n * wd - u, hh = 60 + Math.floor(hash(n) * 50);
+      c.fillStyle = "#1c1014";
+      if (n % 5 === 0) { // castle clock tower with spire
+        c.fillRect(x + 20, H - 170, 26, 150); c.beginPath(); c.moveTo(x + 18, H - 170); c.lineTo(x + 33, H - 205); c.lineTo(x + 48, H - 170); c.fill();
+        c.fillStyle = "#ffcf60"; c.fillRect(x + 29, H - 150, 8, 8); c.fillStyle = "#1c1014"; c.fillRect(x + 32, H - 149, 1, 4);
+      } else if (n % 7 === 3) { // Sigismund's column
+        c.fillRect(x + 30, H - 150, 6, 130); c.fillRect(x + 25, H - 30, 16, 10); c.fillRect(x + 28, H - 160, 10, 10);
+      } else { // ruined tenements with broken gables
+        c.fillRect(x, H - 20 - hh, wd - 8, hh); c.fillStyle = "#08040a";
+        for (let k = 6; k < wd - 14; k += 12) for (let r = H - 10 - hh; r < H - 34; r += 14) if (hash(n * 13 + k + r) > 0.35) c.fillRect(x + k, r, 5, 7);
+        c.fillStyle = hash(n + 3) > 0.5 ? "#ff6b1a" : "#08040a"; c.fillRect(x + 10 + Math.floor(hash(n + 1) * 30), H - 20 - hh, 12, 6);
+      }
+    }
+    const u2 = this.scroll, wd2 = 56, st2 = Math.floor(u2 / wd2);
+    for (let i = -1; i < W / wd2 + 2; i++) {
+      const n = st2 + i, x = n * wd2 - u2, base = H - 24, h = 14 + Math.floor(hash(n * 7) * 16);
+      c.fillStyle = "#2e1e1a"; c.fillRect(x, base - h, wd2 - 4, h); c.fillStyle = "#4a2e24"; c.fillRect(x + 4, base - h - 4, 10, 4);
+      if (n % 3 === 0) { c.fillStyle = "#e8e2d8"; c.fillRect(x + 30, base - h - 22, 1, 22); c.fillRect(x + 31, base - h - 22, 10, 3); c.fillStyle = "#c81e2a"; c.fillRect(x + 31, base - h - 19, 10, 3); }
+    }
+  }
+
   fgStage(c: CanvasRenderingContext2D) {
     const gy = groundY(this.stage);
     if (this.stage === 1) return; // sea is part of the background
-    const cols = [["#1a1416", "#3a2a22"], [], ["#3a3632", "#5a544a"], ["#1e1816", "#4a3426"]][this.stage] ?? ["#222", "#444"];
+    const cols = [["#1a1416", "#3a2a22"], [], ["#3a3632", "#5a544a"], ["#1e1816", "#4a3426"], ["#1c1210", "#5a2a1a"]][this.stage] ?? ["#222", "#444"];
     c.fillStyle = cols[0] ?? "#222"; c.fillRect(0, gy, W, H - gy); c.fillStyle = cols[1] ?? "#444"; c.fillRect(0, gy, W, 2);
     const off = this.scroll % 16; c.fillStyle = "rgba(0,0,0,0.35)"; for (let x = -off; x < W; x += 16) c.fillRect(x, gy + 8, 8, 2);
-    if (this.stage === 0 || this.stage === 3) { // fires along the street
+    if (this.stage === 0 || this.stage >= 3) { // fires along the street
       for (let i = 0; i < 6; i++) { const x = ((i * 97 - this.scroll) % 580 + 580) % 580 - 40, f = Math.floor(this.time / 3 + i) % 3; c.fillStyle = "#ff6b1a"; c.fillRect(x, gy - 6 - f, 8, 6 + f); c.fillStyle = "#ffd23d"; c.fillRect(x + 2, gy - 3, 4, 3); }
     }
   }
@@ -917,7 +971,7 @@ export class Game {
       return;
     }
     if (e.kind === "miniboss") {
-      c.save(); c.translate(x, y); c.scale(1.5, 1.5); drawCraft(c, this.stage === 1 || this.stage === 3 ? "de" : "us", 0, 0, e.t, true, true); c.restore();
+      c.save(); c.translate(x, y); c.scale(1.5, 1.5); drawCraft(c, this.stage === 1 || this.stage >= 3 ? "de" : "us", 0, 0, e.t, true, true); c.restore();
       this.damageDetail(c, e, x, y); c.fillStyle = "#271d28"; c.fillRect(150, 24, 180, 5); c.fillStyle = "#6de0d6"; c.fillRect(150, 24, 180 * Math.max(0, e.hp / e.maxHp), 5);
       this.text(c, "MID-STAGE ACE", W / 2, 38, 6, "#8aefeb", "center"); return;
     }
@@ -986,8 +1040,8 @@ export class Game {
     const R = (cx: number, cy: number, w: number, h: number, col: string) => { c.fillStyle = col; c.fillRect(x + cx, y + cy, w, h); };
     const core = e.hp < e.maxHp / 2 && Math.floor(this.time / 6) % 2 ? "#ff3d3d" : "#ffb347";
     const pf = Math.floor(this.time / 2) % 2;
-    if (this.stage === 0 || this.stage === 3) { // armoured zeppelins
-      const big = this.stage === 3 ? 1.25 : 1;
+    if (this.stage === 0 || this.stage >= 3) { // armoured zeppelins
+      const big = this.stage === 4 ? 1.4 : this.stage === 3 ? 1.25 : 1;
       c.fillStyle = "#18181c"; c.beginPath(); c.ellipse(x, y, 80 * big, 28 * big, 0, 0, 7); c.fill();
       c.fillStyle = this.stage === 3 ? "#4a4448" : "#5a5a64"; c.beginPath(); c.ellipse(x, y - 4, 78 * big, 23 * big, 0, 0, 7); c.fill();
       c.fillStyle = "#8a8a94"; c.fillRect(x - 66 * big, y - 22 * big, 130 * big, 4);
@@ -997,7 +1051,7 @@ export class Game {
       this.cross(c, x + 72 * big, y - 34 * big, 6);
       R(-40, 22 * big, 70, 16, "#2a1e18"); R(-38, 23 * big, 66, 3, "#c8a040"); for (let k = -36; k < 26; k += 10) R(k, 28 * big, 5, 4, "#ffcf60");
       R(-30, 38 * big, 8, 6, "#404040"); R(10, 38 * big, 8, 6, "#404040");
-      if (this.stage === 3) { this.banner(c, x - 20, y - 18, 16, 30); this.banner(c, x + 14, y - 18, 16, 30); for (let k = -50; k < 40; k += 18) R(k, -32, 4, 8, "#2a2a2a"); }
+      if (this.stage >= 3) { this.banner(c, x - 20, y - 18, 16, 30); this.banner(c, x + 14, y - 18, 16, 30); for (let k = -50; k < 40; k += 18) R(k, -32, 4, 8, "#2a2a2a"); }
       R(-96 * big, -8, 14, 16, "#2a2a34"); R(-98 * big, -4, 8, 8, core); R(-96 * big, -2, 4, 4, "#fff");
       R(80 * big + 4, pf ? -10 : -3, 2, pf ? 20 : 6, "#d0d0d0");
     } else if (this.stage === 1) { // Ironclad cruiser on the water
@@ -1020,8 +1074,8 @@ export class Game {
     }
     // Polished hull seams, rivets, glowing ports and localised battle damage.
     c.save(); c.translate(x, y);
-    if (this.stage === 0 || this.stage === 3) {
-      const big = this.stage === 3 ? 1.25 : 1;
+    if (this.stage === 0 || this.stage >= 3) {
+      const big = this.stage === 4 ? 1.4 : this.stage === 3 ? 1.25 : 1;
       c.beginPath(); c.ellipse(0, -3, 77 * big, 23 * big, 0, 0, Math.PI * 2); c.clip();
       for (let row = -24; row < 24; row += 6) {
         c.fillStyle = "rgba(210,232,233,0.22)"; c.fillRect(-90 * big, row * big, 180 * big, 0.5);
@@ -1071,14 +1125,25 @@ export class Game {
       c.fillStyle = "rgba(0,0,0,0.55)"; c.fillRect(70, 52, W - 140, 60);
       this.drawTitle(c, 74);
       this.drawShip(c, "de", W / 2, 134, this.time);
-      this.text(c, this.titleSel === 0 ? "> START" : "START", W / 2, 157, 9, this.titleSel === 0 ? "#ffe66d" : "#9aaeb4", "center");
-      this.text(c, this.titleSel === 1 ? "> OPTIONS" : "OPTIONS", W / 2, 174, 8, this.titleSel === 1 ? "#ffe66d" : "#9aaeb4", "center");
-      this.text(c, "v1.6", W - 10, 258, 6, "#9aaeb4", "right");
+      ["START", "STAGE SELECT", "OPTIONS"].forEach((label, i) => this.text(c, (this.titleSel === i ? "> " : "") + label, W / 2, 152 + i * 10, i === 0 ? 8 : 7, this.titleSel === i ? "#ffe66d" : "#9aaeb4", "center"));
+      this.text(c, "v1.7", W - 10, 258, 6, "#9aaeb4", "right");
       c.fillStyle = "rgba(0,0,0,0.6)"; c.fillRect(70, 180, W - 140, 64);
       this.text(c, "MOVE ARROWS/WASD/STICK   FIRE SPACE/Z/A", W / 2, 194, 6, "#c8c0b0", "center");
       this.text(c, "POWER X/B   SPECIAL C/RB   HOMING V/LB", W / 2, 208, 6, "#c8c0b0", "center");
       this.text(c, "PAUSE P/START   OPTIONS O   MUTE M", W / 2, 222, 6, "#c8c0b0", "center");
       this.text(c, `HI ${String(this.hi).padStart(8, "0")}`, W / 2, 238, 7, "#ffcf60", "center");
+      return;
+    }
+    if (this.state === "stages") {
+      c.fillStyle = "rgba(0,0,0,0.7)"; c.fillRect(80, 20, W - 160, 230);
+      this.text(c, "STAGE SELECT", W / 2, 42, 11, "#ffcf60", "center");
+      STAGES.forEach((st, i) => {
+        const yy = 72 + i * 32, sel = i === this.stageSel;
+        if (sel) { c.fillStyle = "rgba(120,20,20,0.85)"; c.fillRect(96, yy - 13, W - 192, 28); }
+        this.text(c, `${i + 1}  ${st.name}`, 108, yy, 8, sel ? (blink ? "#fff4cb" : "#ffcf60") : "#c8c0b0");
+        this.text(c, st.sub, 128, yy + 10, 5, "#9aaeb4");
+      });
+      this.text(c, "FIRE SELECT   BACK X", W / 2, 240, 6, "#9aaeb4", "center");
       return;
     }
     if (this.state === "select") {

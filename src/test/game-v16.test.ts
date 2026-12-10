@@ -22,8 +22,8 @@ describe("v1.6 combat rules", () => {
     expect(HOMING_DAMAGE).toBe(140); expect(HOMING_SPLASH_DAMAGE).toBe(60); expect(HOMING_BLAST_RADIUS).toBe(58);
   });
   it("gives each stage boss one named signature attack", () => {
-    expect(BOSS_SPECIALS).toEqual(["SKY BARRAGE", "FJORD BROADSIDE", "ACE SWARM", "V2 SALVO"]);
-    expect(new Set(BOSS_SPECIALS).size).toBe(4);
+    expect(BOSS_SPECIALS).toEqual(["SKY BARRAGE", "FJORD BROADSIDE", "ACE SWARM", "V2 SALVO", "INFERNO STORM"]);
+    expect(new Set(BOSS_SPECIALS).size).toBe(5);
   });
   it("makes missile launch and explosion much heavier than a ship crash", () => {
     expect(HOMING_LAUNCH.duration).toBeGreaterThan(0.4);
@@ -33,8 +33,8 @@ describe("v1.6 combat rules", () => {
     expect(Math.max(...renderImpact(HOMING_EXPLOSION).map(Math.abs))).toBeLessThan(1);
   });
   it("provides national pilot voices plus the German-only zeppelin overhaul", () => {
-    expect(PILOT_SHIPS).toEqual(["uk", "us", "de"]); expect(PILOT_LINES).toHaveLength(31);
-    expect(PILOT_LINES.slice(-9)).toEqual(["teufel", "schweinehund", "schwachsinnige", "nein", "fuehrer", "runterholen", "hilfe", "reich", "laugh"]);
+    expect(PILOT_SHIPS).toEqual(["uk", "us", "de"]); expect(PILOT_LINES).toHaveLength(37);
+    expect(PILOT_LINES.slice(-15, -6)).toEqual(["teufel", "schweinehund", "schwachsinnige", "nein", "fuehrer", "runterholen", "hilfe", "reich", "laugh"]);
     expect(PILOT_ACCENTS).toEqual({ uk: "British", us: "Texas", de: "German" });
     expect(GERMAN_PILOT_LINES.warning).toBe("Achtung! Treffer!");
     expect(GERMAN_PILOT_LINES.pickup).toBe("Aufrüstung!");

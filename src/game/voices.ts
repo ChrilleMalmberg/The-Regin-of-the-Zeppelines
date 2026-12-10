@@ -8,7 +8,15 @@ export const CORE_PILOT_LINES = [
 ] as const;
 export const GERMAN_EXTRA_LINES = [
   "teufel", "schweinehund", "schwachsinnige", "nein", "fuehrer", "runterholen", "hilfe", "reich", "laugh",
+  "laugh2", "laugh3", "ja", "punkte", "tod", "toeten",
 ] as const;
+// v1.7 random battle shouts and swearing for the British and American crews.
+export const SHOUT_LINES = ["shout1", "shout2", "shout3", "shout4", "shout5", "shout6"] as const;
+export const SHOUT_TEXT: Record<"uk" | "us", Record<typeof SHOUT_LINES[number], string>> = {
+  uk: { shout1: "Take that, Jerry!", shout2: "Bloody hell!", shout3: "Tally ho, chaps!", shout4: "Have some of that, you bastards!", shout5: "Crikey! Smashing!", shout6: "Sod off, you blighters!" },
+  us: { shout1: "Eat lead, you sons of bitches!", shout2: "Hot damn!", shout3: "Hell yeah, partner!", shout4: "Shit, that was close!", shout5: "Yippee ki yay!", shout6: "Son of a gun! Get some!" },
+};
+export const GERMAN_LAUGHS = ["laugh", "laugh2", "laugh3"] as const;
 export const PILOT_LINES = [...CORE_PILOT_LINES, ...GERMAN_EXTRA_LINES] as const;
 export type PilotLine = typeof PILOT_LINES[number];
 export const PILOT_ACCENTS: Record<ShipId, string> = { uk: "British", us: "Texas", de: "German" };
@@ -46,4 +54,10 @@ export const GERMAN_PILOT_LINES: Record<PilotLine, string> = {
   hilfe: "Hilfe!",
   reich: "Alles für das Reich!",
   laugh: "Ha! Ha! Ha! Ha! Haaa!",
+  laugh2: "Muahahahaha! Hahahaha!",
+  laugh3: "Hehehehe... Hahahahaha!",
+  ja: "Jawohl! Ja!",
+  punkte: "Punkte! Volltreffer!",
+  tod: "Tod! Tod allen Feinden!",
+  toeten: "Töten! Töten!",
 };

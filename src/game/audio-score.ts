@@ -56,6 +56,7 @@ export const SCORES = [
   { name: "Paris — Steel Pursuit", bpm: 176, roots: [45, 45, 48, 43, 41, 43, 45, 40], melody: [69, 72, 76, 79, 76, 74, 72, 71, 69, 76, 81, 79, 77, 76, 72, 68] },
   { name: "Berlin — Black Foundry", bpm: 156, roots: [36, 36, 37, 34, 36, 39, 32, 35], melody: [60, 63, 67, 66, 67, 70, 67, 63, 60, 61, 63, 66, 67, 66, 61, 59] },
   { name: "Title — Reign of Steel", bpm: 136, roots: [40, 43, 38, 35, 40, 45, 43, 35], melody: [64, 67, 71, 76, 74, 71, 69, 66, 64, 67, 72, 71, 69, 67, 66, 63] },
+  { name: "Warszawa — Last Stand", bpm: 192, roots: [37, 37, 38, 37, 34, 33, 38, 36], melody: [61, 64, 68, 73, 72, 68, 67, 64, 61, 62, 65, 68, 73, 76, 74, 72] },
 ] as const;
 export type ScoreEvent = { instrument: Instrument | "kick" | "snare" | "hat" | "tom" | "clap"; note: number; duration: number; volume: number; pan: number; delay: number };
 export function scoreStep(songIndex: number, step: number, boss = false): ScoreEvent[] {
@@ -67,14 +68,15 @@ export function scoreStep(songIndex: number, step: number, boss = false): ScoreE
   const section = Math.floor(step / 128) % 4;
   const events: ScoreEvent[] = [];
   const add = (instrument: ScoreEvent["instrument"], note: number, duration: number, volume: number, pan = 0, delay = 0) => events.push({ instrument, note, duration, volume, pan, delay });
-  const gallop = boss || songIndex === 2 || section === 2;
+  const finale = songIndex === 5; // Warsaw: pompous, dark, relentless
+  const gallop = boss || finale || songIndex === 2 || section === 2;
   if (pos % 4 === 0 || (gallop ? pos % 4 >= 2 : pos % 4 === 2)) {
     const note = root + (pos === 14 ? 7 : pos === 15 ? 6 : 0);
     add("guitar", note, dt * (pos % 4 === 0 ? 1.35 : 0.65), 0.16, -0.65);
     add("guitar", note + 7, dt * 0.8, 0.1, 0.65, 0.009);
     add("bass", note - 12, dt * 0.9, 0.23);
   }
-  if (section !== 0 || bar >= 4 || songIndex === 4 || boss) {
+  if (section !== 0 || bar >= 4 || songIndex === 4 || finale || boss) {
     if (pos % 4 === 0 || (section === 3 && pos % 2 === 0)) {
       const idx = (bar * 2 + Math.floor(pos / 8)) % 16;
       const note = (song.melody[idx] ?? 64) + (boss ? 1 : 0) + (section === 3 ? 12 : 0);
@@ -83,6 +85,8 @@ export function scoreStep(songIndex: number, step: number, boss = false): ScoreE
     }
   }
   if (section === 1 && pos % 2 === 1) add("bell", root + 24 + ([0, 7, 12, 7][Math.floor(pos / 2) % 4] ?? 0), dt * 1.4, 0.04, pos % 4 === 1 ? -0.5 : 0.5);
+  if (finale && pos % 8 === 0) { add("bell", root + 12, dt * 6, 0.07, -0.4); add("bell", root + 19, dt * 6, 0.05, 0.4); add("lead", root + 24, dt * 3, 0.05, 0); }
+  if (finale && pos % 2 === 1) add("kick", 0, 0.16, 0.34);
   if (pos === 0 || pos === 8 || pos === 10 || (gallop && [2, 3, 6, 11, 14].includes(pos))) add("kick", 0, 0.2, 0.48);
   if (pos === 4 || pos === 12) { add("snare", 0, 0.24, 0.4); if (boss) add("clap", 0, 0.18, 0.12); }
   if (pos % 2 === 0) add("hat", 0, pos === 14 ? 0.18 : 0.055, pos % 4 === 0 ? 0.1 : 0.065, -0.25);

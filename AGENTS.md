@@ -40,3 +40,4 @@ use the editor.
 - Weapon/impact profiles and deterministic PCM synthesis live in audio-effects.ts with energy/decay tests; cache these separately from music so effect changes cannot alter compositions.
 - Secondary targeting, cover collisions, capsule probability and halfway encounter rules live in combat.ts with concrete regression tests so combat balancing stays independent of drawing.
 - Pilot radio clips are bundled locally for offline play; music, effects and voice use separate gain buses with persisted player settings to prevent combat sounds burying music.
+- Stage obstacle layouts and landmark collision profiles stay in combat.ts with tests, so visible mountain corridors and destructible landmarks use the same rules as gameplay.

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { AUDIO_DEFAULTS, SECONDARY_AMMO, HOMING_DAMAGE, MINIBOSS_AT, capsuleDrop, biggestTarget, steerMissile, overlapsObstacle } from '../game/combat';
+import { AUDIO_DEFAULTS, SECONDARY_AMMO, HOMING_DAMAGE, MINIBOSS_AT, capsuleDrop, biggestTarget, steerMissile, overlapsObstacle, stageObstacles } from '../game/combat';
 import { STAGE_LENGTH } from '../game/config';
 
 describe('v1.5 combat rules', () => {
@@ -26,4 +26,30 @@ describe('v1.5 combat rules', () => {
     expect(overlapsObstacle(40, 90, 4, wall)).toBe(false);
   });
   it('raises music above the effects default without changing the score', () => { expect(AUDIO_DEFAULTS.music).toBe(1); expect(AUDIO_DEFAULTS.effects).toBe(0.65); });
+  it('creates Norway mountain passes with a clear flight corridor', () => {
+    const pass = stageObstacles(1, 550);
+    expect(pass).toHaveLength(2);
+    const [top, bottom] = pass;
+    if (!top || !bottom) throw new Error('Missing mountain pass');
+    expect(top.kind).toBe('mountain'); expect(bottom.kind).toBe('mountain');
+    expect(bottom.y - (top.y + top.h)).toBe(100);
+    expect(pass.some(o => overlapsObstacle(550, 132, 12, o))).toBe(false);
+    expect(overlapsObstacle(550, 40, 8, top)).toBe(true);
+  });
+  it('gives Berlin destructible castle walls that conceal ground forces', () => {
+    const wall = stageObstacles(3, 1100)[0];
+    if (!wall) throw new Error('Missing castle wall');
+    expect(wall.kind).toBe('wall'); expect(wall.cover).toBe(true); expect(wall.h).toBe(74);
+    expect(overlapsObstacle(523, 232, 0, wall)).toBe(true);
+    expect(overlapsObstacle(523, 232, 0, { ...wall, hp: 0 })).toBe(false);
+  });
+  it('places one shootable Eiffel Tower in France and clears its collision when destroyed', () => {
+    const tower = stageObstacles(2, 2200)[0];
+    if (!tower) throw new Error('Missing Eiffel Tower');
+    expect(tower.kind).toBe('eiffel'); expect(tower.hp).toBe(160);
+    expect(overlapsObstacle(547, 100, 3, tower)).toBe(true);
+    expect(overlapsObstacle(503, 52, 3, tower)).toBe(false);
+    expect(overlapsObstacle(547, 100, 3, { ...tower, hp: 0 })).toBe(false);
+    expect([550, 1100, 1650, 2750, 3300].flatMap(d => stageObstacles(2, d)).some(o => o.kind === 'eiffel')).toBe(false);
+  });
 });

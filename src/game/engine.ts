@@ -3,7 +3,7 @@ import { SHIPS, DIFFS, STAGES, UK, MEDIUM, SPECIAL_FRAMES, NUKE_FRAMES, STAGE_LE
 
 import { RENDER_SCALE, FIRE, METAL, drawCraft, impactProfile } from "./visuals";
 import { GameAudio } from "./audio";
-import { SECONDARY_AMMO, HOMING_DAMAGE, MINIBOSS_AT, capsuleDrop, biggestTarget, steerMissile, overlapsObstacle, type Obstacle } from "./combat";
+import { SECONDARY_AMMO, HOMING_DAMAGE, MINIBOSS_AT, capsuleDrop, biggestTarget, steerMissile, overlapsObstacle, stageObstacles, type Obstacle } from "./combat";
 
 export const W = 480;
 export const H = 270;
@@ -215,11 +215,9 @@ export class Game {
 
     this.spawn(dt);
     if (!this.bossOn && !this.miniOn && !this.stageClearing && this.scroll > this.obstacleAt) {
-      const cover = Math.floor(this.obstacleAt / 550) % 2 === 0;
-      const top = !cover && Math.floor(this.obstacleAt / 550) % 4 === 1;
-      const h = cover ? 44 : 65 + this.stage * 5;
-      this.obstacles.push({ x: W + 20, y: top ? 22 : gy - h, w: cover ? 46 : 30, h, hp: cover ? 24 : 70, maxHp: cover ? 24 : 70, cover });
-      if (cover) this.mk(this.stage === 1 ? "flak" : "tank", W + 43, gy - 14, 18, 12, 700, false);
+      const additions = stageObstacles(this.stage, this.obstacleAt);
+      this.obstacles.push(...additions);
+      if (additions.some(o => o.cover)) this.mk(this.stage === 1 ? "flak" : "tank", W + 43, gy - 14, 18, 12, 700, false);
       this.obstacleAt += 550;
     }
     for (const o of this.obstacles) o.x -= (this.miniOn || this.stageClearing ? 0 : 1.1) * dt;
@@ -242,7 +240,15 @@ export class Game {
     for (const b of this.bullets) {
       if (b.kind === "enemy" || b.dead) continue;
       const wall = this.obstacles.find(o => overlapsObstacle(b.x, b.y, b.r, o));
-      if (wall) { wall.hp -= b.dmg; b.dead = true; this.spark(b.x, b.y, false, b.kind === "homing"); this.au.hit(false, true); if (wall.hp <= 0) { this.explode(wall.x + wall.w / 2, wall.y + wall.h / 2, 1.8); this.au.boom(true); this.score += 250; } continue; }
+      if (wall) {
+        wall.hp -= b.dmg; b.dead = true; this.spark(b.x, b.y, false, b.kind === "homing"); this.au.hit(false, true);
+        if (wall.hp <= 0) {
+          const tower = wall.kind === "eiffel";
+          for (let i = 0; i < (tower ? 8 : 1); i++) this.explode(wall.x + wall.w / 2 + (tower ? (hash(i + 31) - 0.5) * wall.w : 0), wall.y + wall.h * (tower ? (i + 0.5) / 8 : 0.5), tower ? 2.2 : 1.8);
+          this.au.boom(true); this.shake = tower ? 20 : 6; this.score += tower ? 1500 : 250;
+        }
+        continue;
+      }
       for (const e of this.enemies) {
         if (e.hp <= 0 || b.hits?.has(e) || this.obstacles.some(o => o.cover && overlapsObstacle(e.x, e.y, 0, o))) continue;
         const rx = b.kind === "laser" ? 14 : b.r;
@@ -664,12 +670,7 @@ export class Game {
     this.grad(c, ["#5a5e66", "#6a6e76", "#7a7e84", "#8a8c90", "#9a9a9a", "#a8a49c", "#b0a898"]);
     const co = (this.scroll * 0.12) % 700;
     for (let i = 0; i < 7; i++) { const x = ((i * 120 - co) % 840 + 840) % 840 - 160; c.fillStyle = "rgba(70,72,80,0.5)"; c.fillRect(x, 30 + (i % 3) * 26, 130, 12); c.fillRect(x + 20, 22 + (i % 3) * 26, 80, 8); c.fillStyle = "rgba(200,200,200,0.2)"; c.fillRect(x + 20, 22 + (i % 3) * 26, 80, 2); }
-    this.houses(c, 0.25, H - 44, "#5a5a64", 4, 30, null, (x) => {
-      // Eiffel tower
-      c.fillStyle = "#4a4a54";
-      c.beginPath(); c.moveTo(x - 14, H - 40); c.lineTo(x + 12, H - 190); c.lineTo(x + 16, H - 190); c.lineTo(x + 42, H - 40); c.lineTo(x + 32, H - 40); c.lineTo(x + 14, H - 110); c.lineTo(x - 4, H - 40); c.fill();
-      c.fillRect(x + 2, H - 110, 24, 4); c.fillRect(x + 8, H - 150, 12, 3); c.fillRect(x + 13, H - 204, 2, 16);
-    });
+    this.houses(c, 0.25, H - 44, "#5a5a64", 4, 30, null, () => {});
     // Haussmann blocks with mansard roofs
     const u = this.scroll * 0.55, wd = 54, st = Math.floor(u / wd);
     for (let i = -1; i < W / wd + 2; i++) {
@@ -734,12 +735,37 @@ export class Game {
 
   drawObstacle(c: CanvasRenderingContext2D, o: Obstacle) {
     c.save(); c.translate(Math.round(o.x), o.y);
+    if (o.kind === "mountain") {
+      const rock = c.createLinearGradient(0, 0, o.w, 0); rock.addColorStop(0, "#384653"); rock.addColorStop(0.45, "#8798a5"); rock.addColorStop(1, "#273440");
+      c.fillStyle = rock; c.fillRect(0, 0, o.w, o.h);
+      for (let i = 0; i < 12; i++) { const x = hash(i + 12) * o.w; c.strokeStyle = i % 2 ? "#adb7bc" : "#263541"; c.beginPath(); c.moveTo(x, 0); c.lineTo(x - 12, o.h * 0.5); c.lineTo(x + 6, o.h); c.stroke(); }
+      const edge = o.ceiling ? o.h - 6 : 0;
+      c.fillStyle = "#dce9ef"; c.fillRect(0, edge, o.w, 5); c.fillStyle = "#91afc5"; c.fillRect(0, edge + (o.ceiling ? -2 : 5), o.w, 2);
+      for (let x = 3; x < o.w; x += 13) { c.fillStyle = "#eff7fa"; c.fillRect(x, edge + (o.ceiling ? 4 : -2), 7, 3); }
+      c.restore(); return;
+    }
+    if (o.kind === "eiffel") {
+      const cx = o.w / 2;
+      c.strokeStyle = "#282b32"; c.lineWidth = 7;
+      c.beginPath(); c.moveTo(4, o.h); c.lineTo(cx - 12, 74); c.lineTo(cx - 3, 6); c.lineTo(cx + 3, 6); c.lineTo(cx + 12, 74); c.lineTo(o.w - 4, o.h); c.stroke();
+      c.strokeStyle = "#b8a58a"; c.lineWidth = 3;
+      for (let y = 12; y < o.h; y += 14) {
+        const half = 5 + y / o.h * 38, next = 5 + Math.min(o.h, y + 14) / o.h * 38;
+        c.beginPath(); c.moveTo(cx - half, y); c.lineTo(cx + next, y + 14); c.moveTo(cx + half, y); c.lineTo(cx - next, y + 14); c.moveTo(cx - half, y); c.lineTo(cx + half, y); c.stroke();
+      }
+      c.fillStyle = "#dcc6a2"; c.fillRect(cx - 14, 68, 28, 4); c.fillRect(cx - 31, 142, 62, 5);
+      c.fillStyle = "#51483e"; c.fillRect(cx - 14, 72, 28, 3); c.fillRect(cx - 31, 147, 62, 4);
+      c.strokeStyle = "#dcc6a2"; c.lineWidth = 2; c.beginPath(); c.moveTo(cx, 6); c.lineTo(cx, -8); c.stroke();
+      if (o.hp < o.maxHp) { c.fillStyle = "#ff9c39"; for (let i = 0; i < Math.ceil((1 - o.hp / o.maxHp) * 6); i++) c.fillRect(cx - 7 + hash(i + 1) * 14, 30 + i * 26, 4, 7); }
+      c.lineWidth = 1; c.restore(); return;
+    }
     c.fillStyle = "#242833"; c.fillRect(-1, -1, o.w + 2, o.h + 2);
     for (let row = 0; row < o.h; row += 8) for (let col = -((row / 8) % 2) * 8; col < o.w; col += 16) {
       c.fillStyle = row % 16 ? "#626b77" : "#78828b"; c.fillRect(Math.max(0, col), row, Math.min(15, o.w - Math.max(0, col)), Math.min(7, o.h - row));
       c.fillStyle = "#a3adb2"; c.fillRect(Math.max(0, col), row, Math.min(15, o.w - Math.max(0, col)), 1);
     }
     if (o.cover) for (let x = 0; x < o.w; x += 12) { c.fillStyle = "#99a1a4"; c.fillRect(x, -5, 7, 5); }
+    if (this.stage === 3) { this.banner(c, o.w / 2 - 7, 8, 14, Math.min(36, o.h - 12)); c.fillStyle = "#242833"; c.fillRect(7, 14, 4, 10); c.fillRect(o.w - 11, 14, 4, 10); }
     if (o.hp < o.maxHp) { c.strokeStyle = "#202630"; c.beginPath(); c.moveTo(8, 3); c.lineTo(18, 12); c.lineTo(12, 22); c.lineTo(25, o.h - 2); c.stroke(); }
     c.restore();
   }

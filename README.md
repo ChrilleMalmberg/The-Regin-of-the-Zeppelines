@@ -1,6 +1,6 @@
 # The Reign of the Zeppelines — v3.0 "Claude Edition"
 
-A retro WW2 side-scrolling shoot 'em up in the spirit of Gradius, R-Type, Thunder Force, U.N. Squadron and Steel Empire. Pick a British Spitfire-style fighter, a Texan fighter or a German zeppelin and fight through six stages, from London to Hiroshima Bay. It runs in the browser and as an offline Windows desktop game.
+A retro WW2 side-scrolling shoot 'em up in the spirit of Gradius, R-Type, Thunder Force, U.N. Squadron and Steel Empire. Fly Britain's HMS Victory propeller fighter, America's USS Enterprise jet bomber or Germany's Graf Zeppelin war zeppelin through six stages, from the London Blitz to Hiroshima Bay. It runs in the browser and as an offline Windows desktop game.
 
 **Download for Windows:** see [Releases](https://github.com/ChrilleMalmberg/The-Regin-of-the-Zeppelines/releases). Unzip and run `The Reign of the Zeppelines.exe` (unsigned: click *More info → Run anyway* if SmartScreen asks).
 

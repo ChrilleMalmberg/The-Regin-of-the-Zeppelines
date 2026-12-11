@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { BOSS_SPECIALS, STAGE_LENGTH } from "../game/config";
-import { DIRECT_UPGRADES, HOMING_BLAST_RADIUS, HOMING_DAMAGE, HOMING_SPLASH_DAMAGE, MINIBOSS_AT, capsuleDrop, dropKind } from "../game/combat";
+import { DIRECT_UPGRADES, MINIBOSS_AT, capsuleDrop, dropKind } from "../game/combat";
 import { HOMING_EXPLOSION, HOMING_LAUNCH, SHIP_CRASH, renderImpact } from "../game/audio-effects";
 import { GERMAN_PILOT_LINES, PILOT_ACCENTS, PILOT_LINES, PILOT_SHIPS } from "../game/voices";
 
@@ -14,12 +14,10 @@ describe("v1.6 combat rules", () => {
     expect(capsuleDrop(false, 0.0129)).toBe(true); expect(capsuleDrop(false, 0.013)).toBe(false);
   });
   it("drops every direct power plus extra life, missile refill and random upgrade", () => {
-    const samples = [0.2, 0.43, 0.47, 0.53, 0.59, 0.65, 0.71, 0.78, 0.83, 0.9, 0.97];
-    expect(samples.map(dropKind)).toEqual(["capsule", "blue", "speed", "missile", "double", "cannon", "turret", "shield", "life", "secondary", "random"]);
+    // patch 2: the separate homing refill folds into the missile pickup
+    const samples = [0.2, 0.43, 0.47, 0.53, 0.67, 0.73, 0.79, 0.85, 0.9, 0.97];
+    expect(samples.map(dropKind)).toEqual(["capsule", "blue", "speed", "missile", "double", "cannon", "turret", "shield", "life", "random"]);
     expect(DIRECT_UPGRADES).toEqual(["speed", "missile", "double", "cannon", "turret", "shield"]);
-  });
-  it("makes homing warheads larger in damage and blast radius", () => {
-    expect(HOMING_DAMAGE).toBe(140); expect(HOMING_SPLASH_DAMAGE).toBe(60); expect(HOMING_BLAST_RADIUS).toBe(58);
   });
   it("gives each stage boss one named signature attack", () => {
     expect(BOSS_SPECIALS).toEqual(["SKY BARRAGE", "FJORD BROADSIDE", "ACE SWARM", "V2 SALVO", "INFERNO STORM", "THUNDER BARRAGE"]);

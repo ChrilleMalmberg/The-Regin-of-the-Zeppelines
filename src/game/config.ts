@@ -63,9 +63,10 @@ export const TURRET_MOUNTS: Record<ShipId, Record<TurretSlot, { x: number; y: nu
 };
 
 /** Main cannon heat, counted in frames of continuous fire. */
-export const HEAT_WARN = 10 * FPS; // buzzer + HUD warning, gun still works
-export const HEAT_MAX = 12 * FPS; // full overheat
-export const OVERHEAT_COOLDOWN = 3 * FPS; // cannon offline
+// Patch 2 rebalance: overheating is a rare punishment for careless players, not a constant annoyance.
+export const HEAT_WARN = 20 * FPS; // buzzer, clicking and HUD warning; the gun still works
+export const HEAT_MAX = 24 * FPS; // four more seconds, then full overheat
+export const OVERHEAT_COOLDOWN = 2 * FPS; // cannon offline
 export const HEAT_DRAIN = 1.5; // heat lost per frame while the trigger is released
 export type HeatState = "normal" | "warning" | "overheated";
 export function heatState(heat: number, cooldown: number): HeatState {
@@ -82,8 +83,9 @@ export function stepHeat(heat: number, cooldown: number, firing: boolean, dt: nu
   if (next >= HEAT_MAX) return { heat: HEAT_MAX, cooldown: OVERHEAT_COOLDOWN, overheated: true, recovered: false };
   return { heat: next, cooldown: 0, overheated: false, recovered: false };
 }
-/** Chance a shot jams while the gun struggles between 10 and 12 seconds of fire (0 before, rising to 45%). */
-export const jamChance = (heat: number) => (heat < HEAT_WARN ? 0 : Math.min(0.45, ((heat - HEAT_WARN) / (HEAT_MAX - HEAT_WARN)) * 0.45));
+/** Chance a shot jams with a click in the 20-24 second warning window (0 before, rising to 25%). */
+export const JAM_MAX = 0.25;
+export const jamChance = (heat: number) => (heat < HEAT_WARN ? 0 : Math.min(JAM_MAX, ((heat - HEAT_WARN) / (HEAT_MAX - HEAT_WARN)) * JAM_MAX));
 
 /** Critical damage: the last armour bar. */
 export const isCritical = (hp: number, alive = true) => alive && hp === 1;
@@ -93,28 +95,50 @@ export const shouldShoutCritical = (hpBefore: number, hpAfter: number, alreadySh
 /** Boss encounter timeline, in frames. */
 export const BOSS_CALM = 150; // waves stop, stage music fades, the player repositions
 export const BOSS_WARNING = 210; // warning klaxon and banner
-export const BOSS_DEATH = 270; // chain explosions, the boss breaks apart
-export const BOSS_AFTERMATH = 60; // brief silent pause
-export const BOSS_VICTORY = 210; // "Enemy Down", stage music returns
+// Patch 2: the death runs in phases. Phase 1 is played in slow motion, so it lasts longer on screen than its frame count.
+export const BOSS_DEATH_BLAST = 150; // phase 1: time slows, the first huge blast and secondary explosions
+export const BOSS_DEATH_BURN = 330; // phase 2: fire spreads, debris breaks off, heavier booms, the hull splits
+export const BOSS_DEATH_FINAL = 120; // phase 3: final catastrophic explosion
+export const BOSS_AFTERMATH = 80; // phase 4: brief silence
+export const BOSS_VICTORY = 330; // phase 5: "Enemy Down", victory melody, stage music returns
 export const STAGE_CLEAR = 270; // jingle and CLEAR banner
-export type BossPhase = "none" | "calm" | "warning" | "fight" | "dying" | "aftermath" | "victory" | "clear";
-const NEXT_PHASE: Partial<Record<BossPhase, BossPhase>> = { calm: "warning", warning: "fight", dying: "aftermath", aftermath: "victory", victory: "clear" };
-export const PHASE_LENGTH: Partial<Record<BossPhase, number>> = { calm: BOSS_CALM, warning: BOSS_WARNING, dying: BOSS_DEATH, aftermath: BOSS_AFTERMATH, victory: BOSS_VICTORY, clear: STAGE_CLEAR };
+export type BossPhase = "none" | "calm" | "warning" | "fight" | "death1" | "death2" | "death3" | "aftermath" | "victory" | "clear";
+const NEXT_PHASE: Partial<Record<BossPhase, BossPhase>> = { calm: "warning", warning: "fight", death1: "death2", death2: "death3", death3: "aftermath", aftermath: "victory", victory: "clear" };
+export const PHASE_LENGTH: Partial<Record<BossPhase, number>> = { calm: BOSS_CALM, warning: BOSS_WARNING, death1: BOSS_DEATH_BLAST, death2: BOSS_DEATH_BURN, death3: BOSS_DEATH_FINAL, aftermath: BOSS_AFTERMATH, victory: BOSS_VICTORY, clear: STAGE_CLEAR };
+export const DEATH_PHASES: readonly BossPhase[] = ["death1", "death2", "death3"];
+/** Game speed during the boss death: half speed as the first blast goes off, easing back to full by the end of phase 1. */
+export function deathTimeScale(phase: BossPhase, phaseT: number) {
+  if (phase !== "death1") return 1;
+  const k = 1 - Math.max(0, Math.min(1, phaseT / BOSS_DEATH_BLAST));
+  return 0.5 + 0.5 * k * k;
+}
+/** Visible boss damage: 0 intact, 1 at 75% (light smoke), 2 at 50% (heavy smoke, fire), 3 at 25% (fires, explosions, debris), 4 critical at 10%. */
+export function bossDamageLevel(hp: number, maxHp: number) {
+  const r = maxHp > 0 ? hp / maxHp : 0;
+  return r <= 0.1 ? 4 : r <= 0.25 ? 3 : r <= 0.5 ? 2 : r <= 0.75 ? 1 : 0;
+}
 export const nextBossPhase = (phase: BossPhase): BossPhase | null => NEXT_PHASE[phase] ?? null;
 /** Normal enemy waves only spawn while no boss sequence is running. */
 export const wavesAllowed = (phase: BossPhase) => phase === "none";
 /** Song index for the dedicated boss battle theme. */
 export const BOSS_SONG = 7;
 
-export type Weapon = "shot" | "double" | "laser" | "cannon";
+export type Weapon = "shot" | "double" | "cannon"; // Patch 2: the laser is gone
 /** One main-cannon shell: damage and frames between shots (matches the engine's firing loop). */
 export function mainShot(weapon: Weapon, shipDmg: number, shipRate: number) {
   if (weapon === "cannon") return { dmg: shipDmg * 2.4, cooldown: shipRate * 1.3 };
-  if (weapon === "laser") return { dmg: shipDmg * 0.45, cooldown: shipRate * 0.4 };
   return { dmg: shipDmg, cooldown: shipRate };
 }
 /** One turret shell: 75% of the main shell at the same cadence, so a turret is always the weaker gun. */
 export function turretShot(weapon: Weapon, shipDmg: number, shipRate: number) {
   const main = mainShot(weapon, shipDmg, shipRate);
   return { dmg: turretDamage(main.dmg), cooldown: main.cooldown };
+}
+
+/** Patch 2 missiles: twice the damage of a standard cannon shell at half its fire rate. */
+export const MISSILE_DAMAGE_RATIO = 2;
+export const MISSILE_RATE_RATIO = 2;
+export function missileShot(shipDmg: number, shipRate: number) {
+  const cannon = mainShot("shot", shipDmg, shipRate);
+  return { dmg: cannon.dmg * MISSILE_DAMAGE_RATIO, cooldown: cannon.cooldown * MISSILE_RATE_RATIO };
 }

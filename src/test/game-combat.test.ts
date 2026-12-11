@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { AUDIO_DEFAULTS, SECONDARY_AMMO, HOMING_DAMAGE, MINIBOSS_AT, capsuleDrop, biggestTarget, steerMissile, overlapsObstacle, stageObstacles } from '../game/combat';
+import { AUDIO_DEFAULTS, MISSILE_MAX, MINIBOSS_AT, capsuleDrop, biggestTarget, steerMissile, overlapsObstacle, stageObstacles } from '../game/combat';
 import { STAGE_LENGTH } from '../game/config';
 
 describe('v1.5 combat rules', () => {
-  it('gives every aircraft three strong secondary missiles', () => { expect(SECONDARY_AMMO).toBe(3); expect(HOMING_DAMAGE).toBe(140); });
+  it('gives every aircraft a 50-round missile rack (patch 2)', () => { expect(MISSILE_MAX).toBe(50); });
   it('targets the biggest living enemy actually on screen', () => {
     const small = { x: 100, y: 90, hp: 2, maxHp: 2, r: 8 };
     const big = { x: 300, y: 100, hp: 100, maxHp: 100, r: 32 };

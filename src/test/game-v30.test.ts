@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   SHIPS, GAME_VERSION, EDITION, MAX_TURRETS, TURRET_DAMAGE_RATIO, TURRET_MOUNTS, turretDamage, nextTurret, mainShot, turretShot,
-  HEAT_WARN, HEAT_MAX, OVERHEAT_COOLDOWN, FPS, heatState, stepHeat, jamChance, isCritical, shouldShoutCritical,
+  HEAT_WARN, HEAT_MAX, OVERHEAT_COOLDOWN, FPS, JAM_MAX, heatState, stepHeat, jamChance, isCritical, shouldShoutCritical,
   nextBossPhase, wavesAllowed, PHASE_LENGTH, BOSS_SONG, type BossPhase, type Weapon,
 } from "../game/config";
 import { DIRECT_UPGRADES } from "../game/combat";
@@ -33,15 +33,15 @@ describe("v3.0 Claude Edition", () => {
   it("turret shells do exactly 75% of a main shell and never out-damage the cannon", () => {
     expect(TURRET_DAMAGE_RATIO).toBe(0.75);
     expect(turretDamage(100)).toBe(75);
-    for (const ship of SHIPS) for (const w of ["shot", "double", "laser", "cannon"] as Weapon[]) {
+    for (const ship of SHIPS) for (const w of ["shot", "double", "cannon"] as Weapon[]) {
       const main = mainShot(w, ship.dmg, ship.rate), turret = turretShot(w, ship.dmg, ship.rate);
       expect(turret.dmg).toBeCloseTo(main.dmg * 0.75);
       expect(turret.dmg / turret.cooldown).toBeLessThan(main.dmg / main.cooldown);
     }
   });
 
-  it("warns at 10 seconds, overheats at 12, and is offline for exactly 3 seconds", () => {
-    expect(HEAT_WARN).toBe(10 * FPS); expect(HEAT_MAX).toBe(12 * FPS); expect(OVERHEAT_COOLDOWN).toBe(3 * FPS);
+  it("patch 2: warns at 20 seconds, overheats at 24, and is offline for exactly 2 seconds", () => {
+    expect(HEAT_WARN).toBe(20 * FPS); expect(HEAT_MAX).toBe(24 * FPS); expect(OVERHEAT_COOLDOWN).toBe(2 * FPS);
     expect(heatState(run(HEAT_WARN - 1, true).heat, 0)).toBe("normal");
     expect(heatState(run(HEAT_WARN + 1, true).heat, 0)).toBe("warning");
     expect(run(HEAT_MAX - 1, true).overheats).toBe(0);
@@ -60,10 +60,10 @@ describe("v3.0 Claude Edition", () => {
     expect(overheats).toBe(0);
   });
 
-  it("only jams between 10 and 12 seconds, never more than 45% of rounds", () => {
+  it("only jams in the 20-24 second warning window, never more than 25% of rounds", () => {
     expect(jamChance(HEAT_WARN - 1)).toBe(0);
     expect(jamChance((HEAT_WARN + HEAT_MAX) / 2)).toBeGreaterThan(0);
-    expect(jamChance(HEAT_MAX)).toBeLessThanOrEqual(0.45);
+    expect(jamChance(HEAT_MAX)).toBeLessThanOrEqual(0.25); expect(JAM_MAX).toBe(0.25);
   });
 
   it("enters critical damage on the last armour bar and shouts Kurwa only once", () => {
@@ -80,14 +80,16 @@ describe("v3.0 Claude Edition", () => {
     expect(nextBossPhase("calm")).toBe("warning");
     expect(nextBossPhase("warning")).toBe("fight");
     expect(nextBossPhase("fight")).toBeNull(); // only killing the boss ends the fight
-    expect(nextBossPhase("dying")).toBe("aftermath");
+    expect(nextBossPhase("death1")).toBe("death2");
+    expect(nextBossPhase("death2")).toBe("death3");
+    expect(nextBossPhase("death3")).toBe("aftermath");
     expect(nextBossPhase("aftermath")).toBe("victory");
     expect(nextBossPhase("victory")).toBe("clear");
     expect(nextBossPhase("clear")).toBeNull();
-    const phases: BossPhase[] = ["calm", "warning", "fight", "dying", "aftermath", "victory", "clear"];
+    const phases: BossPhase[] = ["calm", "warning", "fight", "death1", "death2", "death3", "aftermath", "victory", "clear"];
     expect(phases.filter(wavesAllowed)).toEqual([]);
     expect(wavesAllowed("none")).toBe(true);
-    for (const p of ["calm", "warning", "dying", "aftermath", "victory", "clear"] as const) expect(PHASE_LENGTH[p]).toBeGreaterThanOrEqual(60);
+    for (const p of ["calm", "warning", "death1", "death2", "death3", "aftermath", "victory", "clear"] as const) expect(PHASE_LENGTH[p]).toBeGreaterThanOrEqual(60);
   });
 
   it("has a dedicated, faster boss theme distinct from every stage song", () => {

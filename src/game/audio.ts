@@ -196,8 +196,43 @@ export class GameAudio {
     o.connect(g); o2.connect(g); g.connect(m); o.start(t); o2.start(t); o.stop(t + 5.05); o2.stop(t + 5.05);
     o.onended = () => { o.disconnect(); o2.disconnect(); g.disconnect(); };
   }
-  laser() { const t = this.ctx?.currentTime ?? 0; this.fm(1800, 0.07, 0.5, 4, 0.05, t, -1300); }
-  missileLaunch() { const t = this.ctx?.currentTime ?? 0; this.fm(220, 0.18, 1.5, 3, 0.07, t, 300); }
+  private lastMissile = -1;
+  /** Patch 2 missile launch: rocket ignition thump and a rising hiss; the heavy launch impact plays on the first round of a salvo. */
+  missileLaunch(first = false) {
+    const t = this.ctx?.currentTime ?? 0; if (t - this.lastMissile < 0.06) return; this.lastMissile = t;
+    if (first) this.secondaryLaunch();
+    this.fm(170, 0.22, 1.5, 4, 0.09, t, 380); this.burst(0.3, 0.13, 3600, "bandpass", t, 1.2);
+  }
+  /** Missile hit: punchier than a cannon hit, lighter than the old warhead. */
+  missileHit(boss: boolean) { const t = this.ctx?.currentTime ?? 0; this.burst(boss ? 0.32 : 0.24, 0.3, 1600, "lowpass", t); this.fm(boss ? 120 : 160, 0.25, 0.5, 9, 0.18, t, -70); }
+  /** Heavy war-machine explosion: sub-bass thump with a long low rumble. */
+  heavyBoom() {
+    const t = this.ctx?.currentTime ?? 0;
+    this.fm(44, 1.7, 0.5, 14, 0.5, t, -18); this.burst(1.9, 0.62, 520, "lowpass", t); this.burst(0.22, 0.3, 4800, "highpass", t);
+    this.fm(70, 1.1, 1.41, 6, 0.22, t + 0.09, -30); this.burst(0.8, 0.25, 1400, "bandpass", t + 0.12, 0.7);
+  }
+  /** Final catastrophic explosion: everything at once, then aftershocks and a long rumble. */
+  catastrophe() {
+    const t = this.ctx?.currentTime ?? 0;
+    this.nuke(); this.heavyBoom();
+    for (const [at, f] of [[0.28, 60], [0.62, 52], [1.05, 46], [1.6, 40]] as const) { this.fm(f, 1.2, 0.5, 12, 0.32, t + at, -15); this.burst(0.9, 0.4, 800, "lowpass", t + at); }
+    this.burst(4.2, 0.4, 240, "lowpass", t + 0.2, 0.5);
+  }
+  /** Short original victory melody after "Enemy Down": rising minor phrase resolving to a bright major chord. */
+  victoryTune() {
+    const c = this.ctx; if (!c) return;
+    const t = c.currentTime + 0.03, b = 0.13, L = (inst: Instrument, semi: number, at: number, dur: number, vol: number, pan = 0) => this.voice(inst, N(semi), dur, vol, t + at * b, pan, false, true);
+    const drum = (name: Drum, at: number, vol: number, dur = 0.25) => { const d = this.drums.get(name); if (d) this.playBuffer(d, t + at * b, vol, 0, false, dur, true); };
+    const melody: [number, number, number][] = [[9, 0, 1], [12, 1, 1], [16, 2, 1], [21, 3, 3], [19, 6, 1], [17, 7, 1], [19, 8, 2], [24, 10, 8]];
+    for (const [semi, at, len] of melody) { L("lead", semi + 12, at, len * b * 0.95, 0.15, 0.1); L("lead", semi, at, len * b * 0.9, 0.04, -0.3); }
+    for (const [chord, at, len] of [[[9, 16, 21], 0, 3], [[5, 12, 17], 3, 3], [[7, 14, 19], 6, 4], [[12, 19, 24], 10, 8]] as const) {
+      chord.forEach((s, i) => L("guitar", s - 12, at + i * 0.06, len * b * 0.95, i === 0 ? 0.14 : 0.09, i % 2 ? 0.6 : -0.6));
+      L("bass", chord[0] - 24, at, len * b * 0.9, 0.24); drum("kick", at, 0.48); drum("tom", at + 1.5, 0.22, 0.15);
+    }
+    for (let i = 0; i < 4; i++) drum("snare", 8 + i * 0.5, 0.18 + i * 0.05, 0.1);
+    drum("snare", 10, 0.42, 0.4); drum("clap", 10, 0.2); drum("hat", 10, 0.15, 0.7);
+    [0, 7, 12, 16, 19, 24].forEach((s, i) => L("bell", s + 24, 10 + i * 0.5, 0.3, 0.05, i % 2 ? 0.5 : -0.5));
+  }
   gun(id: ShipId, heavy: boolean) {
     const t = this.ctx?.currentTime ?? 0;
     const p = GUN_SOUNDS[id];

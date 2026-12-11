@@ -50,3 +50,4 @@ use the editor.
 - v3.0 rules (turrets, cannon heat, critical state, boss phase timeline) are pure data/functions in config.ts, tested in src/test/game-v30.test.ts. The engine only runs the boss timeline frame by frame (no setTimeout), so pausing freezes it.
 - Music fades go through GameAudio's songBus; the stage-clear jingle bypasses it on the music bus. The boss theme is SCORES[7] (BOSS_SONG).
 - New voice clips (turret, kurwa, enemydown) were made with Piper TTS (en_GB alan, en_US ryan, de_DE thorsten_emotional, pl_PL darkman) plus an ffmpeg radio chain, 16 kHz mono like the others.
+- Patch 2: missiles are one system (bullet kind "homing", MISSILE_MAX in combat.ts, missileShot in config.ts), fired only by the "secondary" input. Boss death is death1 (slow motion via deathTimeScale) -> death2 -> death3; boss damage visuals key off bossDamageLevel and fixed hull spots (hullPoint/HULL_SPOTS) in engine.ts.

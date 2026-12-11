@@ -1,19 +1,19 @@
 import { STAGE_LENGTH } from './config';
 
-export const SECONDARY_AMMO = 3;
-export const HOMING_DAMAGE = 140;
-export const HOMING_SPLASH_DAMAGE = 60;
-export const HOMING_BLAST_RADIUS = 58;
+// Patch 2: one missile system replaces the laser, the auto-firing ground missiles and the 3-shot homing warhead.
+export const MISSILE_MAX = 50; // rounds carried; refilled each stage and by missile pickups
+export const MISSILE_SPEED = 5.6;
+export const MISSILE_TURN = 0.2; // strong tracking (the old warhead turned at 0.09)
 export const MINIBOSS_AT = STAGE_LENGTH / 2;
 export const capsuleDrop = (marked: boolean, roll: number) => roll < (marked ? 0.26 : 0.013);
 
 export const DIRECT_UPGRADES = ["speed", "missile", "double", "cannon", "turret", "shield"] as const;
 export type DirectUpgrade = typeof DIRECT_UPGRADES[number];
-export type DropKind = "capsule" | "blue" | DirectUpgrade | "life" | "secondary" | "random";
+export type DropKind = "capsule" | "blue" | DirectUpgrade | "life" | "random";
 const DROP_TABLE: readonly [DropKind, number][] = [
-  ["capsule", 0.42], ["blue", 0.04], ["speed", 0.06], ["missile", 0.06],
+  ["capsule", 0.42], ["blue", 0.04], ["speed", 0.06], ["missile", 0.14],
   ["double", 0.06], ["cannon", 0.06], ["turret", 0.06], ["shield", 0.05],
-  ["life", 0.05], ["secondary", 0.08], ["random", 0.06],
+  ["life", 0.05], ["random", 0.06],
 ];
 export function dropKind(roll: number): DropKind {
   let ceiling = 0;
@@ -25,10 +25,10 @@ export function biggestTarget<T extends Target>(enemies: readonly T[], width = 4
   return enemies.filter(e => e.hp > 0 && e.x >= 0 && e.x <= width && e.y >= 0 && e.y <= 270)
     .sort((a, b) => b.r - a.r || b.maxHp - a.maxHp)[0];
 }
-export function steerMissile(x: number, y: number, vx: number, vy: number, target: Target | undefined, dt: number) {
+export function steerMissile(x: number, y: number, vx: number, vy: number, target: Target | undefined, dt: number, speed = 4.8, turn = 0.09) {
   if (!target) return { vx, vy };
-  const a = Math.atan2(target.y - y, target.x - x), mix = Math.min(1, 0.09 * dt);
-  return { vx: vx + (Math.cos(a) * 4.8 - vx) * mix, vy: vy + (Math.sin(a) * 4.8 - vy) * mix };
+  const a = Math.atan2(target.y - y, target.x - x), mix = Math.min(1, turn * dt);
+  return { vx: vx + (Math.cos(a) * speed - vx) * mix, vy: vy + (Math.sin(a) * speed - vy) * mix };
 }
 export type Obstacle = { x: number; y: number; w: number; h: number; hp: number; maxHp: number; cover: boolean; kind?: 'wall' | 'mountain' | 'eiffel'; ceiling?: boolean };
 export function stageObstacles(stage: number, distance: number): Obstacle[] {

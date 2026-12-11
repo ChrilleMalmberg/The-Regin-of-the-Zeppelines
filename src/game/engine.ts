@@ -1,5 +1,6 @@
 // The Reign of the Zeppelines: 16-bit WW2 dieselpunk side-scrolling shoot 'em up (canvas 2D + WebAudio FM synth).
 import { SHIPS, DIFFS, STAGES, UK, MEDIUM, SPECIAL_FRAMES, NUKE_FRAMES, STAGE_LENGTH, BOSS_SPECIALS, bossHealth, stageSong, enemyShotSpeed, armourAfterHit, type Ship, type Diff, type ShipId } from "./config";
+import { GAME_VERSION, EDITION, TURRET_MOUNTS, nextTurret, mainShot, turretShot, stepHeat, heatState, jamChance, HEAT_WARN, HEAT_MAX, OVERHEAT_COOLDOWN, isCritical, shouldShoutCritical, BOSS_DEATH, BOSS_SONG, PHASE_LENGTH, nextBossPhase, wavesAllowed, type BossPhase, type TurretSlot } from "./config";
 
 import { RENDER_SCALE, FIRE, METAL, drawCraft, impactProfile } from "./visuals";
 import { GameAudio } from "./audio";
@@ -13,11 +14,13 @@ type Vec = { x: number; y: number };
 type Bullet = Vec & { vx: number; vy: number; dmg: number; r: number; kind: "shot" | "laser" | "missile" | "charge" | "enemy" | "homing"; color: string; dead: boolean; arc?: boolean; hits?: Set<Enemy> };
 type Kind = "plane" | "interceptor" | "stuka" | "gunship" | "bomber" | "balloon" | "zeppelin" | "v2" | "flak" | "ship" | "boat" | "boss" | "miniboss" | "tank";
 type Enemy = Vec & { kind: Kind; hp: number; maxHp: number; t: number; r: number; baseY: number; vx: number; vy: number; score: number; fire: number; drop: boolean; hitFlash?: number; special?: number; telegraph?: number };
-type Particle = Vec & { vx: number; vy: number; life: number; max: number; color: string; size: number };
+type Particle = Vec & { vx: number; vy: number; life: number; max: number; color: string; size: number; g?: number };
+type Pending = Vec & { at: number; scale: number; loud: boolean };
 type Blast = Vec & { life: number; max: number; scale: number };
 type Capsule = Vec & { t: number; kind: DropKind };
 
-const SLOTS = ["SPEED", "MISSILE", "DOUBLE", "LASER", "CANNON", "OPTION", "?"] as const;
+const SLOTS = ["SPEED", "MISSILE", "DOUBLE", "LASER", "CANNON", "TURRET", "?"] as const;
+const SAFE_PHASES: readonly BossPhase[] = ["dying", "aftermath", "victory", "clear"];
 const groundY = (stage: number) => (stage === 1 ? H - 30 : H - 24);
 
 const KEYS: Record<string, string> = {
@@ -46,7 +49,12 @@ export class Game {
   player = { x: 70, y: H / 2, inv: 0, alive: true, respawn: 0 };
   hp = 3;
   special = 0; specialT = 0; nukeT = 0;
-  cursor = -1; speed = 0; missile = false; weapon: "shot" | "double" | "laser" | "cannon" = "shot"; options = 0; shield = 0;
+  cursor = -1; speed = 0; missile = false; weapon: "shot" | "double" | "laser" | "cannon" = "shot"; shield = 0;
+  // v3.0: turrets, cannon heat, critical damage and the boss sequence
+  turretTop = false; turretBottom = false; tcool = 0; tflash = 0;
+  heat = 0; overheatT = 0; buzzT = 0; critShouted = false;
+  bossPhase: BossPhase = "none"; phaseT = 0; dyingBoss: Enemy | null = null; bossBonus = 0; miniWarnT = 0;
+  pending: Pending[] = [];
   lives = 3; score = 0; hi = 0; stage = 0;
   charge = 0; cool = 0; mcool = 0; firePrev = false;
   bullets: Bullet[] = []; enemies: Enemy[] = []; parts: Particle[] = []; caps: Capsule[] = [];
@@ -170,9 +178,10 @@ export class Game {
   restartGame() {
     this.pauseSel = 0; this.titleSel = 0; this.openT = 0; this.score = 0; this.stage = 0; this.startStage = 0; this.stageSel = 0;
     this.blasts = []; this.bullets = []; this.enemies = []; this.parts = []; this.caps = []; this.trail = []; this.bossOn = false; this.miniOn = false;
+    this.bossPhase = "none"; this.phaseT = 0; this.dyingBoss = null; this.pending = []; this.heat = 0; this.overheatT = 0;
     this.input.clear(); this.au.stopSong(); this.state = "opening";
   }
-  losePowers() { this.cursor = -1; this.speed = 0; this.missile = false; this.weapon = "shot"; this.options = 0; this.shield = 0; }
+  losePowers() { this.cursor = -1; this.speed = 0; this.missile = false; this.weapon = "shot"; this.turretTop = false; this.turretBottom = false; this.shield = 0; }
   beginStage() {
     this.state = "intro"; this.introT = 170;
     this.blasts = []; this.bullets = []; this.enemies = []; this.parts = []; this.caps = []; this.trail = [];
@@ -180,13 +189,15 @@ export class Game {
     this.hp = this.ship.hp; this.special = this.ship.charges; this.specialT = 0; this.nukeT = 0;
     this.secondary = SECONDARY_AMMO; this.miniDone = false; this.miniOn = false; this.stageClearing = false; this.obstacles = []; this.obstacleAt = 550;
     this.scroll = 0; this.spawnT = 60; this.bossOn = false; this.input.clear();
+    this.bossPhase = "none"; this.phaseT = 0; this.dyingBoss = null; this.pending = []; this.miniWarnT = 0;
+    this.heat = 0; this.overheatT = 0; this.buzzT = 0; this.critShouted = false; this.tcool = 0;
     this.au.playSong(stageSong(this.stage)); if (this.stage === 0 || this.stage === 4) this.au.siren();
   }
 
   loop = (now: number) => {
     let dt = (now - this.last) / 16.667; this.last = now;
     if (dt > 3) dt = 3;
-    this.au.tick(this.state === "pause" || (this.state === "settings" && this.settingsReturn === "pause"), this.bossOn || this.miniOn);
+    this.au.tick(this.state === "pause" || (this.state === "settings" && this.settingsReturn === "pause"), this.miniOn);
     this.pollPad();
     if (this.state === "opening") { this.openT += dt; this.time += dt; if (this.openT >= OPENING_LEN) { this.state = "title"; this.au.playSong(4); } }
     else if (this.state === "intro") { this.introT -= dt; this.time += dt; this.scroll += 1.1 * dt; if (this.introT <= 0) this.state = "play"; }
@@ -200,8 +211,12 @@ export class Game {
   fury() { return this.ship.special === "fury" && this.specialT > 0; }
 
   update(dt: number) {
-    this.time += dt; this.scroll += (this.stageClearing || this.miniOn ? 0 : this.bossOn ? 0.4 : 1.1) * dt;
+    this.time += dt; this.scroll += this.scrollSpeed() * dt;
     const p = this.player, inp = this.input, gy = groundY(this.stage);
+    this.updateBossPhase(dt);
+    if (this.state !== "play") return;
+    this.updatePending(dt);
+    if (this.miniWarnT > 0) this.miniWarnT -= dt;
     if (this.shake > 0) this.shake -= dt; if (this.flash > 0) this.flash -= dt;
     if (this.specialT > 0) this.specialT -= dt;
     if (this.nukeT > 0) {
@@ -218,21 +233,37 @@ export class Game {
       const ease = 1 - Math.pow(1 - MOVE_EASE, dt);
       this.vel.x += (tx - this.vel.x) * ease; this.vel.y += (ty - this.vel.y) * ease;
       if (Math.abs(this.vel.x) < 0.02) this.vel.x = 0; if (Math.abs(this.vel.y) < 0.02) this.vel.y = 0;
+      if (this.bossPhase === "clear" && this.phaseT < 120) { this.vel.x = Math.max(this.vel.x, 0); }
+      const flyOff = this.bossPhase === "clear" && this.phaseT < 120;
+      if (flyOff) { // classic stage-clear exit: the craft punches its throttle and leaves the screen
+        this.vel.y *= 0.9; this.vel.x = Math.min(9, this.vel.x + 0.25 * dt);
+        if (Math.random() < 0.8 * dt) this.parts.push({ x: p.x - 16, y: p.y + (Math.random() - 0.5) * 3, vx: -3, vy: 0, life: 14, max: 14, color: Math.random() < 0.5 ? "#ffd23f" : "#ff7a1a", size: 2 });
+      }
       p.x += this.vel.x * dt; p.y += this.vel.y * dt;
       // screen edges just stop the craft, they never hurt it
-      p.x = Math.max(16, Math.min(W - 22, p.x));
+      if (!flyOff) p.x = Math.max(16, Math.min(W - 22, p.x));
       p.y = Math.max(22, Math.min(gy - 8, p.y));
       if (p.inv > 0) p.inv -= dt;
       const lastT = this.trail[0];
       if (!lastT || Math.abs(lastT.x - p.x) + Math.abs(lastT.y - p.y) > 0.5) { this.trail.unshift({ x: p.x, y: p.y }); if (this.trail.length > 80) this.trail.pop(); }
 
-      const fire = inp.has("fire");
-      this.cool -= dt; this.mcool -= dt;
+      const fire = inp.has("fire") && this.bossPhase !== "clear";
+      this.cool -= dt; this.mcool -= dt; this.tcool -= dt; if (this.tflash > 0) this.tflash -= dt;
       if (p.inv > 0 && this.shield <= 0 && Math.random() < 0.7 * dt) this.parts.push({ x: p.x - 4 + Math.random() * 6, y: p.y - 2, vx: -0.8 - Math.random(), vy: -0.4 - Math.random() * 0.5, life: 16, max: 16, color: Math.random() < 0.3 ? "#5a5048" : Math.random() < 0.5 ? "#ff7a1a" : "#ffd23f", size: 2 + (Math.random() * 2 | 0) });
-      if (fire) {
+      this.updateHeat(fire, dt);
+      if (this.bossPhase !== "clear") this.fireTurrets();
+      if (fire && this.overheatT <= 0) {
         this.charge = Math.min(70, this.charge + dt);
-        if (this.cool <= 0) { this.shoot(); this.cool = (this.weapon === "laser" ? this.ship.rate * 0.4 : this.weapon === "cannon" ? this.ship.rate * 1.3 : this.ship.rate) * (this.fury() ? 0.5 : 1); }
-      } else if (this.firePrev && this.charge >= 50) {
+        if (this.cool <= 0) {
+          const rate = mainShot(this.weapon, this.ship.dmg, this.ship.rate).cooldown * (this.fury() ? 0.5 : 1);
+          // between 10 and 12 seconds of fire the gun struggles: rounds jam with a dry click
+          if (Math.random() < jamChance(this.heat)) { this.au.gunClick(); this.cool = rate * 1.6; this.parts.push({ x: p.x + 16, y: p.y, vx: 0.4, vy: -0.6, life: 18, max: 18, color: "#9a9a9a", size: 2 }); }
+          else { this.shoot(); this.cool = rate; }
+        }
+      } else if (fire) { // cannon offline: missiles still launch, the main gun stays silent
+        this.charge = 0;
+        if (this.missile && this.mcool <= 0) { this.bullets.push({ x: p.x + 10, y: p.y + 4, vx: 2.2, vy: 1.2, dmg: 3 * this.ship.dmg, r: 5, kind: "missile", color: "#ff9d3d", dead: false }); this.mcool = 22; this.au.missileLaunch(); }
+      } else if (this.firePrev && this.charge >= 50 && this.overheatT <= 0) {
         this.bullets.push({ x: p.x + 14, y: p.y, vx: 7, vy: 0, dmg: 6 * this.ship.dmg, r: 12, kind: "charge", color: "#ffd23d", dead: false, hits: new Set() });
         this.au.charge(); this.shake = 6;
       }
@@ -242,12 +273,13 @@ export class Game {
       p.respawn -= dt;
       if (p.respawn <= 0) {
         if (this.lives <= 0) { this.state = "over"; this.au.stopSong(); this.au.fm(300, 1.5, 1, 4, 0.2, 0, -250, "sawtooth"); return; }
-        p.alive = true; p.x = 70; p.y = H / 2; p.inv = 150; this.trail = []; this.hp = this.ship.hp;
+        p.alive = true; p.x = 70; p.y = H / 2; p.inv = 150; this.trail = []; this.hp = this.ship.hp; this.critShouted = false; this.heat = 0; this.overheatT = 0;
       }
     }
 
     this.spawn(dt);
-    if (!this.bossOn && !this.miniOn && !this.stageClearing && this.scroll > this.obstacleAt) {
+    if (this.critical()) this.criticalEffects(dt);
+    if (wavesAllowed(this.bossPhase) && !this.miniOn && !this.stageClearing && this.scroll > this.obstacleAt) {
       const additions = stageObstacles(this.stage, this.obstacleAt);
       this.obstacles.push(...additions);
       if (additions.some(o => o.cover)) this.mk(this.stage === 1 ? "flak" : "tank", W + 43, gy - 14, 18, 12, 700, false);
@@ -306,7 +338,7 @@ export class Game {
     }
     this.bullets = this.bullets.filter((b) => !b.dead && b.x > -30 && b.x < W + 30 && b.y > -30 && b.y < H + 20);
 
-    if (p.alive && p.inv <= 0 && !this.cloaked()) {
+    if (p.alive && p.inv <= 0 && !this.cloaked() && !SAFE_PHASES.includes(this.bossPhase)) {
       let hit = false; const hr = this.ship.hitR;
       for (const b of this.bullets) if (b.kind === "enemy" && (b.x - p.x) ** 2 + (b.y - p.y) ** 2 < (b.r + hr) ** 2) { b.dead = true; hit = true; }
       for (const e of this.enemies) {
@@ -325,11 +357,11 @@ export class Game {
     this.caps = this.caps.filter((u) => u.x > -20);
     this.enemies = this.enemies.filter((e) => e.hp > 0 && e.x > -100 && e.y < H + 60 && e.y > -60);
 
-    for (const q of this.parts) { q.x += q.vx * dt; q.y += q.vy * dt; q.vx *= 0.95; q.vy *= 0.95; q.life -= dt; }
+    for (const q of this.parts) { q.x += q.vx * dt; q.y += q.vy * dt; q.vx *= 0.95; q.vy *= 0.95; if (q.g) q.vy += q.g * dt; q.life -= dt; }
     for (const blast of this.blasts) blast.life -= dt;
     this.blasts = this.blasts.filter((blast) => blast.life > 0);
     this.parts = this.parts.filter((q) => q.life > 0);
-    if (this.parts.length > 900) this.parts.splice(0, this.parts.length - 900);
+    if (this.parts.length > 1400) this.parts.splice(0, this.parts.length - 1400);
   }
 
   collectDrop(kind: DropKind) {
@@ -349,7 +381,7 @@ export class Game {
     else if (upgrade === "missile") this.missile = true;
     else if (upgrade === "double") this.weapon = "double";
     else if (upgrade === "cannon") this.weapon = "cannon";
-    else if (upgrade === "option") this.options = Math.min(4, this.options + 1);
+    else if (upgrade === "turret") this.addTurret();
     else this.shield = 5;
     this.au.power(); this.au.say(upgrade, true, 0.08);
   }
@@ -362,7 +394,7 @@ export class Game {
     else if (s === "DOUBLE") { if (this.weapon !== "double") this.weapon = "double"; else ok = false; }
     else if (s === "LASER") { if (this.weapon !== "laser") this.weapon = "laser"; else ok = false; }
     else if (s === "CANNON") { if (this.weapon !== "cannon") this.weapon = "cannon"; else ok = false; }
-    else if (s === "OPTION") { if (this.options < 4) this.options++; else ok = false; }
+    else if (s === "TURRET") ok = this.addTurret();
     else { if (this.shield <= 0) this.shield = 5; else ok = false; }
     if (ok) { this.cursor = -1; this.au.power(); this.au.say(s === "?" ? "shield" : s === "LASER" ? "pickup" : s.toLowerCase(), true, 0.08); }
     else this.au.say(this.ship.id === "de" ? "nein" : "noway");
@@ -394,15 +426,61 @@ export class Game {
     } else { this.specialT = SPECIAL_FRAMES; this.au.power(); this.au.siren(); this.au.say(this.ship.id === "us" ? "yeehaa" : "yesway", true, 0.15); }
   }
 
-  optionPos(i: number): Vec | undefined { return this.trail[Math.min(this.trail.length - 1, (i + 1) * 16)]; }
+  turretPos(slot: TurretSlot): Vec { const m = TURRET_MOUNTS[this.ship.id][slot]; return { x: this.player.x + m.x, y: this.player.y + m.y }; }
+  /** Fit the next free turret (top first, then bottom). Returns false when both are already fitted. */
+  addTurret() {
+    const slot = nextTurret(this.turretTop, this.turretBottom); if (!slot) return false;
+    if (slot === "top") this.turretTop = true; else this.turretBottom = true;
+    return true;
+  }
+  /** Turrets fire on their own, straight up and straight down, at 75% of a main shell. They keep firing while the cannon cools. */
+  fireTurrets() {
+    if ((!this.turretTop && !this.turretBottom) || this.tcool > 0 || !this.player.alive) return;
+    const t = turretShot(this.weapon, this.ship.dmg, this.ship.rate);
+    for (const slot of ["top", "bottom"] as const) {
+      if (slot === "top" ? !this.turretTop : !this.turretBottom) continue;
+      const o = this.turretPos(slot), dir = slot === "top" ? -1 : 1;
+      this.bullets.push({ x: o.x + 1, y: o.y + dir * 5, vx: 1.1, vy: dir * 7.2 + (Math.random() - 0.5) * 0.2, dmg: t.dmg, r: 2.5, kind: "shot", color: "#ffe9a6", dead: false });
+    }
+    this.tcool = t.cooldown * (this.fury() ? 0.5 : 1); this.tflash = 3; this.au.turretGun();
+  }
+  /** Cannon heat: buzzer from 10s, jams 10-12s, full overheat at 12s then 3s offline. */
+  updateHeat(fire: boolean, dt: number) {
+    const p = this.player, z = this.ship.id === "de";
+    const h = stepHeat(this.heat, this.overheatT, fire && this.overheatT <= 0, dt);
+    this.heat = h.heat; this.overheatT = h.cooldown;
+    if (h.overheated) {
+      this.au.overheat(); this.charge = 0; this.shake = Math.max(this.shake, 4);
+      for (let i = 0; i < 16; i++) this.parts.push({ x: p.x + (z ? 20 : 12), y: p.y, vx: (Math.random() - 0.3) * 2, vy: -1 - Math.random() * 1.5, life: 30, max: 30, color: i % 3 ? "#e8f4ff" : "#9ec6e8", size: 2 + (i % 2) });
+    }
+    if (h.recovered) this.au.cooled();
+    if (heatState(this.heat, this.overheatT) === "warning") { this.buzzT -= dt; if (this.buzzT <= 0) { this.au.heatBuzzer(); this.buzzT = 24; } }
+    else this.buzzT = 0;
+    if (this.overheatT > 0 && Math.random() < 0.6 * dt) // cooling steam off the barrel
+      this.parts.push({ x: p.x + (z ? 18 : 10) + Math.random() * 6, y: p.y - 2, vx: -0.7 - Math.random() * 0.5, vy: -0.5 - Math.random() * 0.6, life: 26, max: 26, color: Math.random() < 0.5 ? "#dfefff" : "#a9cbe6", size: 2 + (Math.random() * 2 | 0) });
+  }
+  critical() { return (this.state === "play" || this.state === "pause") && isCritical(this.hp, this.player.alive); }
+  /** Last armour bar: the craft burns, trails smoke and throws sparks until it dies or is repaired. */
+  criticalEffects(dt: number) {
+    const p = this.player, z = this.ship.id === "de", back = z ? -18 : -10;
+    if (Math.random() < 0.9 * dt) this.parts.push({ x: p.x + back + Math.random() * 8, y: p.y - 2 + Math.random() * 4, vx: -0.9 - Math.random() * 0.6, vy: -0.3 - Math.random() * 0.5, life: 14 + Math.random() * 8, max: 22, color: FIRE[1 + (Math.random() * 4 | 0)] ?? "#ff862a", size: 2 + (Math.random() * 2 | 0) });
+    if (Math.random() < 0.7 * dt) this.parts.push({ x: p.x + back - 4, y: p.y - 3, vx: -1.4 - Math.random() * 0.4, vy: -0.25 - Math.random() * 0.3, life: 44, max: 44, color: Math.random() < 0.5 ? "#3b3b40" : "#56565c", size: 3 + (Math.random() * 2 | 0) });
+    if (Math.random() < 0.08 * dt) {
+      const sx = p.x + (Math.random() - 0.5) * (z ? 36 : 22), sy = p.y + (Math.random() - 0.5) * 8;
+      for (let i = 0; i < 6; i++) { const a = Math.random() * Math.PI * 2, v = 1 + Math.random() * 2.2; this.parts.push({ x: sx, y: sy, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 8 + Math.random() * 8, max: 16, color: i % 2 ? "#fffce9" : "#9fd8ff", size: 1 }); }
+      this.au.burst(0.04, 0.08, 6000, "highpass");
+    }
+  }
 
   shoot() {
     const p = this.player, d = this.ship.dmg, z = this.ship.id === "de";
     const tracer = z ? "#ffb347" : "#fff6b0";
     const sources: Vec[] = [{ x: p.x + (z ? 22 : 14), y: p.y + (z ? 3 : 0) }];
-    for (let i = 0; i < this.options; i++) { const o = this.optionPos(i); if (o) sources.push({ x: o.x + 6, y: o.y }); }
+    // a hot barrel sprays wider: up to five times the normal spread just before it overheats
+    const unstable = this.heat >= HEAT_WARN ? 1 + ((this.heat - HEAT_WARN) / (HEAT_MAX - HEAT_WARN)) * 4 : 1;
+    if (unstable > 1 && Math.random() < 0.5) this.parts.push({ x: p.x + (z ? 22 : 15), y: p.y - 1, vx: -0.6, vy: -0.5 - Math.random() * 0.4, life: 22, max: 22, color: Math.random() < 0.5 ? "#77777c" : "#a8a8a8", size: 2 });
     sources.forEach((s, idx) => {
-      const jit = (Math.random() - 0.5) * 0.25; // machine-gun spray
+      const jit = (Math.random() - 0.5) * 0.25 * unstable; // machine-gun spray
       if (this.weapon === "cannon") this.bullets.push({ x: s.x + 4, y: s.y, vx: 7, vy: 0, dmg: d * 2.4, r: 5, kind: "shot", color: "#ff8040", dead: false });
       else if (this.weapon === "laser") this.bullets.push({ x: s.x + 8, y: s.y, vx: 14, vy: 0, dmg: d * 0.45, r: 2, kind: "laser", color: "#ffd060", dead: false, hits: new Set() });
       else {
@@ -418,19 +496,13 @@ export class Game {
   }
 
   spawn(dt: number) {
-    if (this.bossOn || this.miniOn || this.stageClearing) return;
+    if (!wavesAllowed(this.bossPhase) || this.miniOn || this.stageClearing) return;
     if (!this.miniDone && this.scroll >= MINIBOSS_AT) {
-      this.miniDone = true; this.miniOn = true;
+      this.miniDone = true; this.miniOn = true; this.miniWarnT = 130;
       this.mk("miniboss", W + 45, 95, bossHealth(this.stage, this.diff) * 0.32, 38, 6000, false);
       this.au.siren(); this.au.say("holy"); return;
     }
-    if (this.scroll > STAGE_LENGTH) {
-      this.bossOn = true;
-      const hp = bossHealth(this.stage, this.diff);
-      this.mk("boss", W + 100, this.stage === 1 ? groundY(1) - 22 : H / 2, hp, 32, 20000, false);
-      this.au.siren();
-      return;
-    }
+    if (this.scroll > STAGE_LENGTH) { this.setBossPhase("calm"); return; } // waves stop: the calm before the boss
     this.spawnT -= dt;
     if (this.spawnT > 0) return;
     const prog = this.scroll / STAGE_LENGTH, st = this.stage, gy = groundY(st);
@@ -573,7 +645,8 @@ export class Game {
   kill(e: Enemy) {
     this.score += e.score;
     this.kills = this.time - this.killTime < 180 ? this.kills + 1 : 1; this.killTime = this.time;
-    if (e.kind === "boss" || e.kind === "miniboss") this.au.say(this.ship.id === "de" ? (GERMAN_LAUGHS[Math.floor(Math.random() * GERMAN_LAUGHS.length)] ?? "laugh") : "bigdown", true);
+    if (e.kind === "boss") { /* the radio stays quiet until the wreck is gone; "Enemy down" follows the pause */ }
+    else if (e.kind === "miniboss") this.au.say(this.ship.id === "de" ? (GERMAN_LAUGHS[Math.floor(Math.random() * GERMAN_LAUGHS.length)] ?? "laugh") : "bigdown", true);
     else if (this.kills >= 3) {
       const german = ["teufel", "schweinehund", "schwachsinnige", "nein", "fuehrer", "runterholen", "reich", "laugh", "laugh2", "laugh3", "ja", "punkte", "tod", "toeten", "fuckyeah"];
       const international = ["yeah", "alright", "fuck", "holy", "goddamn", "cowdung", "noway", "yesway", "yeehaa", "ohno", "fuckyeah", ...SHOUT_LINES, ...SHOUT_LINES];
@@ -586,41 +659,122 @@ export class Game {
       this.au.say(pool[Math.floor(Math.random() * pool.length)] ?? "down");
     }
     if (this.score > this.hi) { this.hi = this.score; localStorage.setItem("starlance-hi", String(this.hi)); }
-    const big = e.kind === "boss" || e.kind === "zeppelin" || e.kind === "ship" || e.kind === "bomber";
-    this.explode(e.x, e.y, big ? 3 : 1);
-    if (e.kind === "boss") for (let i = 0; i < 18; i++) setTimeout(() => {
-      if (this.state !== "play") return;
-      this.explode(e.x + (Math.random() - 0.5) * 155, e.y + (Math.random() - 0.5) * 65, 1.2 + Math.random() * 1.5);
-      if (i % 4 === 0) this.au.boom(true);
-      this.shake = Math.max(this.shake, 12);
-    }, i * 95);
+    if (e.kind === "boss") { this.startBossDeath(e); return; }
+    const big = e.kind === "zeppelin" || e.kind === "ship" || e.kind === "bomber";
+    this.explode(e.x, e.y, big || e.kind === "miniboss" ? 3 : 1);
+    if (e.kind === "miniboss") for (let i = 0; i < 9; i++) this.pending.push({ x: e.x + (hash(i * 3.1) - 0.5) * 70, y: e.y + (hash(i * 5.7) - 0.5) * 40, at: 6 + i * 7, scale: 1 + hash(i) * 1.2, loud: i % 3 === 0 });
     if (this.nukeT <= 0 || Math.random() < 0.15) this.au.boom(big);
-    if (big) this.shake = e.kind === "boss" ? 34 : 10;
-    if (this.nukeT <= 0 && e.kind !== "boss" && e.kind !== "miniboss" && capsuleDrop(e.drop, Math.random())) this.caps.push({ x: e.x, y: Math.min(e.y, groundY(this.stage) - 12), t: 0, kind: dropKind(Math.random()) });
-    if (e.kind === "miniboss") { this.miniOn = false; this.flash = 15; this.bullets = this.bullets.filter(b => b.kind !== "enemy"); }
-    if (e.kind === "boss") {
-      this.stageClearing = true;
-      this.bossOn = false; this.flash = 25; this.bullets = this.bullets.filter((b) => b.kind !== "enemy");
-      this.enemies = this.enemies.filter((o) => o !== e);
-      this.au.stopSong();
-      setTimeout(() => {
-        if (this.state !== "play") return;
-        if (this.stage >= STAGES.length - 1) { this.state = "win"; return; }
-        this.stage++; this.beginStage();
-      }, 2800);
+    if (big) this.shake = 10;
+    if (e.kind === "miniboss") this.shake = 22;
+    if (this.nukeT <= 0 && e.kind !== "miniboss" && capsuleDrop(e.drop, Math.random())) this.caps.push({ x: e.x, y: Math.min(e.y, groundY(this.stage) - 12), t: 0, kind: dropKind(Math.random()) });
+    if (e.kind === "miniboss") { this.miniOn = false; this.flash = 15; this.miniWarnT = 0; this.bullets = this.bullets.filter(b => b.kind !== "enemy"); }
+  }
+
+  // ---------------------------------------------------------------- v3.0 boss presentation
+  scrollSpeed() {
+    if (this.stageClearing || this.miniOn) return 0;
+    if (this.bossPhase === "fight") return 0.4;
+    if (this.bossPhase === "warning") return 0.4 + 0.7 * Math.max(0, this.phaseT / (PHASE_LENGTH.warning ?? 1));
+    return 1.1;
+  }
+  bossSize() {
+    const big = this.stage === 5 ? 1.5 : this.stage === 4 ? 1.4 : this.stage === 3 ? 1.25 : 1;
+    return this.stage === 1 ? { hw: 96, hh: 30, top: -55 } : this.stage === 2 ? { hw: 78, hh: 40, top: -40 } : { hw: 78 * big, hh: 26 * big, top: -28 * big };
+  }
+  setBossPhase(phase: BossPhase) {
+    this.bossPhase = phase; this.phaseT = PHASE_LENGTH[phase] ?? 0;
+    const p = this.player;
+    if (phase === "calm") this.au.fadeOutSong((PHASE_LENGTH.calm ?? 150) / 60 * 0.9);
+    else if (phase === "warning") { this.au.stopSong(); this.au.bossWarning(); this.flash = 6; }
+    else if (phase === "fight") {
+      this.bossOn = true;
+      this.mk("boss", W + 100, this.stage === 1 ? groundY(1) - 22 : H / 2, bossHealth(this.stage, this.diff), 32, 20000, false);
+      this.au.playSong(BOSS_SONG);
+    } else if (phase === "aftermath") { // the wreck is gone: one last blast, then silence
+      const e = this.dyingBoss;
+      if (e) {
+        const { hw, hh } = this.bossSize();
+        this.explode(e.x, e.y, 4.5); this.explode(e.x - hw * 0.5, e.y, 3); this.explode(e.x + hw * 0.5, e.y + 4, 3);
+        this.debris(e.x, e.y, 28, hw, hh); this.au.boom(true); this.au.nuke();
+        this.flash = 32; this.shake = 42;
+      }
+      this.dyingBoss = null; this.au.stopSong();
+    } else if (phase === "victory") {
+      this.au.say("enemydown", true); this.au.playSong(stageSong(this.stage), 1.6);
+    } else if (phase === "clear") {
+      this.au.stopSong(); this.au.jingle(); p.inv = 0;
     }
+  }
+  updateBossPhase(dt: number) {
+    if (this.bossPhase === "none" || this.bossPhase === "fight") return;
+    this.phaseT -= dt;
+    if (this.bossPhase === "dying") this.dyingEffects(dt);
+    if (this.bossPhase === "victory" && this.ship.id === "de" && this.phaseT <= 110 && this.phaseT + dt > 110) this.au.say(GERMAN_LAUGHS[Math.floor(Math.random() * GERMAN_LAUGHS.length)] ?? "laugh", true);
+    if (this.phaseT > 0) return;
+    const next = nextBossPhase(this.bossPhase);
+    if (next) { this.setBossPhase(next); return; }
+    // stage clear finished
+    this.bossPhase = "none";
+    if (this.stage >= STAGES.length - 1) { this.state = "win"; this.au.playSong(4, 1); return; }
+    this.stage++; this.beginStage();
+  }
+  startBossDeath(e: Enemy) {
+    this.bossOn = false; this.stageClearing = true; this.bossBonus = e.score;
+    this.dyingBoss = { ...e, hp: 0, telegraph: 0 };
+    this.enemies = this.enemies.filter(o => o !== e);
+    this.bullets = this.bullets.filter(b => b.kind !== "enemy");
+    for (const o of this.enemies) { this.score += o.score; this.explode(o.x, o.y, o.kind === "zeppelin" || o.kind === "bomber" ? 2 : 1); }
+    this.enemies = [];
+    if (this.score > this.hi) { this.hi = this.score; localStorage.setItem("starlance-hi", String(this.hi)); }
+    this.explode(e.x, e.y, 3); this.au.boom(true); this.flash = 18; this.shake = 30;
+    this.au.fadeOutSong(1.2);
+    this.setBossPhase("dying");
+  }
+  debris(x: number, y: number, n: number, hw: number, hh: number) {
+    for (let i = 0; i < n; i++) {
+      const a = -Math.PI / 2 + (Math.random() - 0.5) * 2.6, v = 1.5 + Math.random() * 3.5;
+      this.parts.push({ x: x + (Math.random() - 0.5) * hw, y: y + (Math.random() - 0.5) * hh, vx: Math.cos(a) * v, vy: Math.sin(a) * v, g: 0.16, life: 60 + Math.random() * 40, max: 100, color: METAL[1 + (Math.random() * 4 | 0)] ?? "#526674", size: 2 + (Math.random() * 3 | 0) });
+    }
+  }
+  /** Chain explosions, fire, smoke and debris while the boss shakes, sinks and splits in two. */
+  dyingEffects(dt: number) {
+    const e = this.dyingBoss; if (!e) return;
+    const { hw, hh } = this.bossSize(), k = 1 - this.phaseT / BOSS_DEATH, split = Math.max(0, (k - 0.4) / 0.6);
+    e.t += dt; e.hitFlash = Math.floor(this.time / 4) % 2 ? 6 : 0;
+    e.y += (this.stage === 1 ? 0.12 : 0.05 + k * 0.25) * dt;
+    e.x += (e.x > W - hw * 0.85 ? -0.9 : 0.05) * dt; // a boss killed while still entering drifts into view for its finale
+    this.shake = Math.max(this.shake, 5 + k * 9);
+    const pt = () => ({ x: e.x + (Math.random() - 0.5) * hw * 1.8, y: e.y + (Math.random() - 0.5) * hh * 1.7 });
+    // chain blasts thin out once the hull splits, and cluster along the seam, so both halves stay readable
+    if (Math.random() < (0.16 - split * 0.08) * dt) { const q = split > 0 && Math.random() < 0.6 ? { x: e.x + (Math.random() - 0.5) * 16, y: e.y + (Math.random() - 0.5) * hh * 1.6 } : pt(); this.explode(q.x, q.y, 0.7 + Math.random() * (1.1 - split * 0.4)); this.au.boom(Math.random() < 0.3); }
+    const before = this.phaseT + dt;
+    if (Math.floor(before / 28) !== Math.floor(this.phaseT / 28)) { // secondary blasts every half second
+      const q = pt(); this.explode(q.x, q.y, 2.3 + k * 0.6); this.debris(q.x, q.y, 8, 20, 10);
+      this.au.boom(true); this.shake = Math.max(this.shake, 18); this.flash = Math.max(this.flash, 5);
+    }
+    if (Math.random() < 0.9 * dt) { const q = pt(); this.parts.push({ x: q.x, y: q.y, vx: -0.5 + Math.random() * 0.4, vy: -0.6 - Math.random() * 0.8, life: 20 + Math.random() * 14, max: 34, color: FIRE[1 + (Math.random() * 4 | 0)] ?? "#ff862a", size: 2 + (Math.random() * 2 | 0) }); }
+    if (Math.random() < 0.7 * dt) { const q = pt(); this.parts.push({ x: q.x, y: q.y - 6, vx: -0.9, vy: -0.7 - Math.random() * 0.5, life: 60, max: 60, color: Math.random() < 0.5 ? "#2e2e33" : "#4a4a52", size: 4 + (Math.random() * 3 | 0) }); }
+  }
+  updatePending(dt: number) {
+    if (!this.pending.length) return;
+    for (const q of this.pending) { q.at -= dt; if (q.at <= 0) { this.explode(q.x, q.y, q.scale); if (q.loud) this.au.boom(true); this.shake = Math.max(this.shake, 10); } }
+    this.pending = this.pending.filter(q => q.at > 0);
   }
 
   hurt() {
     const p = this.player;
     if (this.shield > 0) { this.shield--; p.inv = 50; this.au.fm(500, 0.2, 1.5, 3, 0.15, 0, -200); return; }
+    const before = this.hp;
     this.hp = armourAfterHit(this.hp, false);
-    this.au.crash(); this.au.say(this.ship.id === "de" && this.hp === 1 ? "hilfe" : "warning", true, 0.22);
+    this.au.crash();
+    // entering the final armour bar: one desperate shout, never repeated on later hits
+    if (shouldShoutCritical(before, this.hp, this.critShouted)) { this.critShouted = true; this.au.say("kurwa", true, 0.1); }
+    else this.au.say("warning", true, 0.22);
     this.au.raidSiren();
     if (this.hp > 0) { p.inv = 90; this.shake = 14; this.au.armour(); this.spark(p.x, p.y, true, true); this.explode(p.x, p.y, 1.3); this.explode(p.x + 6, p.y - 4, 0.8); for (let i = 0; i < 14; i++) { const a = Math.random() * Math.PI * 2, v = 1 + Math.random() * 3; this.parts.push({ x: p.x, y: p.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 26, max: 26, color: i % 2 ? "#ffd27a" : "#c8c8c8", size: 2 }); } return; }
     this.explode(p.x, p.y, 2); this.au.die(); this.shake = 20;
     p.alive = false; p.respawn = 110; this.lives--; this.charge = 0; this.specialT = 0;
-    for (let i = 0; i < this.options; i++) { const o = this.optionPos(i); if (o) this.caps.push({ x: o.x, y: o.y, t: 0, kind: "capsule" }); }
+    for (const slot of ["top", "bottom"] as const) if (slot === "top" ? this.turretTop : this.turretBottom) { const o = this.turretPos(slot); this.caps.push({ x: o.x, y: o.y + (slot === "top" ? -10 : 10), t: 0, kind: "capsule" }); }
     this.losePowers();
   }
 
@@ -670,6 +824,7 @@ export class Game {
       [this.bgLondon, this.bgNorway, this.bgParis, this.bgBerlin, this.bgWarsaw, this.bgHiroshima][this.stage]?.call(this, c);
       for (const u of this.caps) this.drawCapsule(c, u);
       for (const e of this.enemies) this.drawEnemy(c, e);
+      if (this.dyingBoss) this.drawDyingBoss(c, this.dyingBoss);
       for (const o of this.obstacles) this.drawObstacle(c, o);
       for (const b of this.bullets) this.drawBullet(c, b);
       this.drawPlayer(c);
@@ -960,8 +1115,8 @@ export class Game {
 
   drawCapsule(c: CanvasRenderingContext2D, u: Capsule) {
     const bob = Math.round(Math.sin(u.t * 0.12) * 2), x = Math.round(u.x), y = Math.round(u.y) + bob;
-    const colors: Record<DropKind, string> = { capsule: "#ff7a1a", blue: "#3d8cff", speed: "#f2d44f", missile: "#ef8b45", double: "#e9e4c8", cannon: "#ef5d4e", option: "#72c5ef", shield: "#71df9b", life: "#f3f0dc", secondary: "#9ce9f2", random: "#d68cf2" };
-    const labels: Record<DropKind, string> = { capsule: "", blue: "B", speed: "S", missile: "M", double: "D", cannon: "C", option: "O", shield: "?", life: "1UP", secondary: "H", random: "R" };
+    const colors: Record<DropKind, string> = { capsule: "#ff7a1a", blue: "#3d8cff", speed: "#f2d44f", missile: "#ef8b45", double: "#e9e4c8", cannon: "#ef5d4e", turret: "#72c5ef", shield: "#71df9b", life: "#f3f0dc", secondary: "#9ce9f2", random: "#d68cf2" };
+    const labels: Record<DropKind, string> = { capsule: "", blue: "B", speed: "S", missile: "M", double: "D", cannon: "C", turret: "T", shield: "?", life: "1UP", secondary: "H", random: "R" };
     c.fillStyle = "#2a2018"; c.fillRect(x - 9, y - 6, 18, 12);
     c.fillStyle = colors[u.kind]; c.fillRect(x - 8, y - 5, 16, 10);
     c.fillStyle = "#fff4cf"; c.fillRect(x - 7, y - 4, 9, 2);
@@ -1001,22 +1156,65 @@ export class Game {
 
   drawPlayer(c: CanvasRenderingContext2D) {
     const p = this.player;
-    for (let i = 0; i < this.options; i++) {
-      const o = this.optionPos(i); if (!o) continue;
-      const x = Math.round(o.x), y = Math.round(o.y), f = Math.floor(this.time / 2) % 2;
-      // escort drone: small brass propeller pod
-      c.fillStyle = "#3a2a1a"; c.fillRect(x - 5, y - 3, 10, 6); c.fillStyle = "#c8a040"; c.fillRect(x - 4, y - 2, 8, 4); c.fillStyle = "#fff8d0"; c.fillRect(x - 1, y - 1, 2, 2);
-      c.fillStyle = "#e0e0e0"; c.fillRect(x + 5, f ? y - 5 : y - 2, 1, f ? 10 : 4);
-    }
     if (!p.alive || this.state === "over" || this.state === "win" || (p.inv > 0 && Math.floor(p.inv / 4) % 2 === 0)) return;
-    const cloak = this.cloaked();
+    const cloak = this.cloaked(), crit = this.critical();
     if (cloak) c.globalAlpha = Math.floor(this.time / 3) % 2 ? 0.35 : 0.9;
-    this.drawShip(c, this.ship.id, Math.round(p.x), Math.round(p.y), this.time);
+    // a dying craft shudders
+    const jx = crit && Math.random() < 0.3 ? (Math.random() < 0.5 ? -1 : 1) : 0, jy = crit && Math.random() < 0.3 ? (Math.random() < 0.5 ? -1 : 1) : 0;
+    this.drawShip(c, this.ship.id, Math.round(p.x) + jx, Math.round(p.y) + jy, this.time);
+    this.drawTurrets(c, jx, jy);
+    if (crit) this.drawDamage(c, Math.round(p.x) + jx, Math.round(p.y) + jy);
     c.globalAlpha = 1;
     const x = Math.round(p.x), y = Math.round(p.y);
     if (this.shield > 0) { c.strokeStyle = this.shield > 2 ? "#ffd060" : "#c8a040"; c.beginPath(); c.arc(x + 4, y, 18, -1.2, 1.2); c.stroke(); c.beginPath(); c.arc(x + 4, y, 20, -1, 1); c.stroke(); }
     if (this.fury()) { c.fillStyle = Math.floor(this.time / 3) % 2 ? "#ff7a1a" : "#ffe66d"; c.fillRect(x - 18, y - 1, 3, 2); }
     if (this.charge > 10) { const k = this.charge / 70; c.fillStyle = this.charge >= 50 ? (Math.floor(this.time / 3) % 2 ? "#fff" : "#ffd23d") : "#ff7a1a"; c.beginPath(); c.arc(x + 24, y, 2 + k * 6, 0, 7); c.fill(); }
+  }
+
+  /** Gun turrets bolted to the hull: armoured dome, barrel pointing up or down, muzzle flash when firing. */
+  drawTurrets(c: CanvasRenderingContext2D, jx = 0, jy = 0) {
+    for (const slot of ["top", "bottom"] as const) {
+      if (slot === "top" ? !this.turretTop : !this.turretBottom) continue;
+      const o = this.turretPos(slot), x = Math.round(o.x) + jx, y = Math.round(o.y) + jy, d = slot === "top" ? -1 : 1;
+      c.fillStyle = "#11151d"; c.fillRect(x - 3.5, y - (d < 0 ? 2 : 0), 7, 2.5);
+      c.fillStyle = "#526674"; c.beginPath(); c.arc(x, y, 3, d < 0 ? Math.PI : 0, d < 0 ? 0 : Math.PI); c.fill();
+      c.fillStyle = "#bdd2d8"; c.fillRect(x - 2, y + d * 1.5, 1.2, 0.8);
+      c.fillStyle = "#303c48"; c.fillRect(x - 0.6, d < 0 ? y - 8 : y + 2, 1.6, 6); c.fillRect(x + 1.2, d < 0 ? y - 7 : y + 2, 1, 5);
+      if (this.tflash > 0) { c.fillStyle = Math.floor(this.time) % 2 ? "#fff6b0" : "#ffc44e"; c.fillRect(x - 1, d < 0 ? y - 11 : y + 8, 3, 3); }
+    }
+  }
+  /** Critical damage look: scorched plates, a gash with open flame and arcing wires. */
+  drawDamage(c: CanvasRenderingContext2D, x: number, y: number) {
+    const z = this.ship.id === "de", s = z ? 1.6 : 1, f = Math.floor(this.time / 2) % 3;
+    for (const [dx, dy, w] of [[-8, -1, 5], [3, 1, 4], [-2, -3, 3]] as const) { c.fillStyle = "rgba(14,10,10,0.85)"; c.fillRect(x + dx * s, y + dy * s, w * s, 2); }
+    c.fillStyle = "#1a0f0c"; c.fillRect(x - 6 * s, y - 1, 3 * s, 3);
+    c.fillStyle = FIRE[2 + f] ?? "#ff862a"; c.fillRect(x - 6 * s, y - 3 - f, 2.5 * s, 3 + f);
+    c.fillStyle = "#fffce9"; c.fillRect(x - 5.5 * s, y - 1, 1, 1);
+    if (Math.floor(this.time / 3) % 7 === 0) { c.strokeStyle = "#bfe8ff"; c.lineWidth = 0.6; c.beginPath(); c.moveTo(x + 2 * s, y - 1); c.lineTo(x + 4 * s, y - 4); c.lineTo(x + 5 * s, y - 2); c.stroke(); }
+    if (Math.floor(this.time / 10) % 6 === 0) { c.save(); c.globalAlpha = 0.25; c.fillStyle = "#ff2a1a"; c.beginPath(); c.ellipse(x, y, 18 * s, 8 * s, 0, 0, Math.PI * 2); c.fill(); c.restore(); }
+  }
+  /** The boss wreck: it splits along a jagged seam into two halves that tilt apart and fall. */
+  drawDyingBoss(c: CanvasRenderingContext2D, e: Enemy) {
+    const k = 1 - this.phaseT / BOSS_DEATH, split = Math.max(0, (k - 0.4) / 0.6), sep = split * split * 46, rot = split * 0.32;
+    const x = Math.round(e.x + (Math.random() - 0.5) * 3), y = Math.round(e.y + (Math.random() - 0.5) * 2);
+    const seam = (side: number) => {
+      c.beginPath(); c.moveTo(x, y - 140);
+      for (let i = 0; i <= 14; i++) c.lineTo(x + (i % 2 ? 7 : -6) + hash(i * 3.3) * 4, y - 100 + i * 15);
+      c.lineTo(x, y + 140); c.lineTo(x + side * 300, y + 140); c.lineTo(x + side * 300, y - 140); c.closePath();
+    };
+    for (const side of [-1, 1]) {
+      c.save(); seam(side); c.clip();
+      c.translate(x + side * sep, y + sep * (side < 0 ? 0.8 : 0.5)); c.rotate(-side * rot); c.translate(-x, -y);
+      this.drawBoss(c, e, x, y, false);
+      c.restore();
+    }
+    if (split > 0) { // glowing interior along the crack
+      c.save(); c.globalAlpha = Math.min(1, split * 2) * (0.6 + Math.random() * 0.4);
+      const { hh } = this.bossSize();
+      c.fillStyle = "#ffc44e"; c.fillRect(x - 3 - sep * 0.2, y - hh, 6 + sep * 0.4, hh * 2);
+      c.fillStyle = "#fffce9"; c.fillRect(x - 1, y - hh * 0.7, 2, hh * 1.4); c.restore();
+    }
+    if (Math.floor(this.time / 3) % 2 === 0) { c.save(); c.globalAlpha = 0.18; c.fillStyle = "#fff"; const { hw, hh } = this.bossSize(); c.beginPath(); c.ellipse(x, y, hw, hh, 0, 0, Math.PI * 2); c.fill(); c.restore(); }
   }
 
   drawEnemy(c: CanvasRenderingContext2D, e: Enemy) {
@@ -1099,7 +1297,7 @@ export class Game {
 
   hpBar(c: CanvasRenderingContext2D, e: Enemy, x: number, y: number, w: number) { if (e.hp >= e.maxHp) return; c.fillStyle = "#200"; c.fillRect(x, y, w, 3); c.fillStyle = "#ff3d3d"; c.fillRect(x, y, w * Math.max(0, e.hp / e.maxHp), 3); }
 
-  drawBoss(c: CanvasRenderingContext2D, e: Enemy, x: number, y: number) {
+  drawBoss(c: CanvasRenderingContext2D, e: Enemy, x: number, y: number, hud = true) {
     const R = (cx: number, cy: number, w: number, h: number, col: string) => { c.fillStyle = col; c.fillRect(x + cx, y + cy, w, h); };
     const core = e.hp < e.maxHp / 2 && Math.floor(this.time / 6) % 2 ? "#ff3d3d" : "#ffb347";
     const pf = Math.floor(this.time / 2) % 2;
@@ -1150,10 +1348,63 @@ export class Game {
       for (let col = -65; col < 50; col += 10) { c.fillStyle = "#8b9ca1"; c.fillRect(col, -3, 5, 0.5); c.fillRect(col, 5, 0.5, 0.5); }
     }
     c.restore(); this.damageDetail(c, e, x, y);
+    if (!hud) return;
     // boss hp bar with name
     c.fillStyle = "#200"; c.fillRect(W / 2 - 90, 24, 180, 5); c.fillStyle = "#ff3d3d"; c.fillRect(W / 2 - 90, 24, 180 * Math.max(0, e.hp / e.maxHp), 5);
     this.text(c, STAGES[this.stage]?.boss ?? "", W / 2, 38, 6, "#ffcf60", "center");
     if ((e.telegraph ?? 0) > 0 && Math.floor(this.time / 5) % 2 === 0) this.text(c, `INCOMING: ${BOSS_SPECIALS[this.stage] ?? "SPECIAL"}`, W / 2, 51, 6, "#fff2a8", "center");
+  }
+
+  /** Cannon heat gauge: green to amber to red, flashing warning past 10s, blue COOLING bar while offline. */
+  drawHeat(c: CanvasRenderingContext2D, blink: boolean) {
+    const x = W - 92, y = H - 23, w = 80, st = heatState(this.heat, this.overheatT);
+    this.text(c, st === "overheated" ? "COOL" : "HEAT", x - 6, y + 5, 6, st === "overheated" ? "#9ed8ff" : st === "warning" ? (blink ? "#ff3d3d" : "#ffd23f") : "#c8c0b0", "right");
+    c.fillStyle = "#120c0a"; c.fillRect(x - 1, y - 1, w + 2, 7);
+    if (st === "overheated") {
+      const k = this.overheatT / OVERHEAT_COOLDOWN;
+      c.fillStyle = "#1c3a52"; c.fillRect(x, y, w, 5); c.fillStyle = Math.floor(this.time / 4) % 2 ? "#7fc8ff" : "#bfe6ff"; c.fillRect(x, y, w * k, 5);
+      this.text(c, "OVERHEAT  COOLING", W / 2, H - 30, 7, blink ? "#9ed8ff" : "#ffffff", "center");
+    } else {
+      const k = this.heat / HEAT_MAX;
+      c.fillStyle = k < 0.55 ? "#50c050" : k < HEAT_WARN / HEAT_MAX ? "#e8b030" : (blink ? "#ff3d3d" : "#ff8a2a"); c.fillRect(x, y, w * k, 5);
+      c.fillStyle = "#fff4cb"; c.fillRect(x + w * (HEAT_WARN / HEAT_MAX), y - 1, 1, 7);
+      if (st === "warning") { this.text(c, "WARNING  GUN OVERHEATING", W / 2, H - 30, 7, blink ? "#ff3d3d" : "#ffd23f", "center"); c.strokeStyle = blink ? "#ff3d3d" : "#ffd23f"; c.strokeRect(x - 1.5, y - 1.5, w + 3, 8); }
+    }
+  }
+  /** Mini-boss/boss WARNING, ENEMY DOWN and STAGE CLEAR presentation layers. */
+  drawBossBanners(c: CanvasRenderingContext2D) {
+    if (this.state !== "play" && this.state !== "pause") return;
+    const ph = this.bossPhase, t = this.time, boss = STAGES[this.stage]?.boss ?? "";
+    const hazard = (y: number, h: number) => { c.save(); c.beginPath(); c.rect(0, y, W, h); c.clip(); c.fillStyle = "#1a0000"; c.fillRect(0, y, W, h); c.fillStyle = "#c01818"; for (let i = -2; i < W / 12 + 2; i++) { const xx = i * 12 + (t * 1.2) % 12; c.beginPath(); c.moveTo(xx, y + h); c.lineTo(xx + 6, y); c.lineTo(xx + 12, y); c.lineTo(xx + 6, y + h); c.fill(); } c.restore(); };
+    if (ph === "warning" || this.miniWarnT > 0) {
+      const big = ph === "warning", cy = H / 2 - 14, on = Math.floor(t / 10) % 2 === 0;
+      c.fillStyle = "rgba(60,0,0,0.55)"; c.fillRect(0, cy - 30, W, 52);
+      hazard(cy - 34, 6); hazard(cy + 22, 6);
+      if (on) this.text(c, "WARNING", W / 2, cy, big ? 22 : 16, "#ff3030", "center");
+      this.text(c, big ? `${boss} APPROACHING` : "HEAVY ESCORT INBOUND", W / 2, cy + 15, 7, "#ffcf60", "center");
+      if (big) { c.save(); c.globalAlpha = 0.12 + Math.sin(t * 0.2) * 0.08; c.fillStyle = "#ff0000"; c.fillRect(0, 17, W, H - 30); c.restore(); }
+    }
+    if (ph === "victory") {
+      const k = Math.min(1, (210 - this.phaseT) / 20), cy = H / 2 - 16;
+      c.fillStyle = "rgba(0,0,0,0.55)"; c.fillRect(0, cy - 24 * k, W, 48 * k);
+      c.fillStyle = "#c8a040"; c.fillRect(W / 2 - 150 * k, cy - 24 * k, 300 * k, 1); c.fillRect(W / 2 - 150 * k, cy + 24 * k - 1, 300 * k, 1);
+      if (k >= 1) {
+        this.text(c, "ENEMY DOWN", W / 2, cy, 18, Math.floor(t / 8) % 2 ? "#ffe66d" : "#fff4cb", "center");
+        this.text(c, `${boss} DESTROYED   BONUS ${this.bossBonus}`, W / 2, cy + 15, 6, "#c8c0b0", "center");
+      }
+    }
+    if (ph === "clear") {
+      const enter = Math.min(1, (270 - this.phaseT) / 24), cy = H / 2 - 8, off = (1 - enter) * W;
+      c.fillStyle = "rgba(0,0,0,0.6)"; c.fillRect(0, cy - 34, W, 62);
+      c.fillStyle = "#8a1010"; c.fillRect(0, cy - 34, W, 2); c.fillRect(0, cy + 26, W, 2);
+      this.text(c, `STAGE ${this.stage + 1}`, W / 2 - off, cy - 20, 9, "#c8c0b0", "center");
+      this.text(c, "CLEAR", W / 2 + off, cy + 10, 24, Math.floor(t / 6) % 2 ? "#ffcf60" : "#fff4cb", "center");
+      if (enter >= 1) this.text(c, `${STAGES[this.stage]?.name ?? ""}   SCORE ${String(this.score).padStart(8, "0")}`, W / 2, cy + 22, 6, "#9aaeb4", "center");
+      for (let i = 0; i < 10; i++) { // celebration sparkles
+        const sx = (hash(i * 7.7 + Math.floor(t / 20)) * W), sy = cy - 30 + hash(i * 3.1 + Math.floor(t / 20)) * 56, f = (t + i * 4) % 20;
+        if (f < 10) { c.fillStyle = f < 5 ? "#fffce9" : "#ffc44e"; c.fillRect(sx - f / 3, sy, 1 + f / 1.5, 1); c.fillRect(sx, sy - f / 3, 1, 1 + f / 1.5); }
+      }
+    }
   }
 
   text(c: CanvasRenderingContext2D, s: string, x: number, y: number, size = 8, color = "#fff", align: CanvasTextAlign = "left") {
@@ -1221,9 +1472,10 @@ export class Game {
     if (this.state === "title") {
       c.fillStyle = "rgba(0,0,0,0.55)"; c.fillRect(70, 52, W - 140, 60);
       this.drawTitle(c, 74);
-      this.drawShip(c, "de", W / 2, 134, this.time);
+      this.text(c, EDITION, W / 2, 123, 6, Math.floor(this.time / 20) % 2 ? "#ffcf60" : "#fff4cb", "center");
+      this.drawShip(c, "de", W / 2, 136, this.time);
       ["START", "STAGE SELECT", "OPTIONS"].forEach((label, i) => this.text(c, (this.titleSel === i ? "> " : "") + label, W / 2, 152 + i * 10, i === 0 ? 8 : 7, this.titleSel === i ? "#ffe66d" : "#9aaeb4", "center"));
-      this.text(c, "v2.1", W - 10, 258, 6, "#9aaeb4", "right");
+      this.text(c, `v${GAME_VERSION} ${EDITION}`, W - 10, 258, 6, "#ffcf60", "right");
       c.fillStyle = "rgba(0,0,0,0.6)"; c.fillRect(70, 180, W - 140, 64);
       this.text(c, "MOVE ARROWS/WASD/STICK   FIRE SPACE/Z/A", W / 2, 194, 6, "#c8c0b0", "center");
       this.text(c, "POWER X/B   SPECIAL C/RB   HOMING V/LB", W / 2, 208, 6, "#c8c0b0", "center");
@@ -1294,11 +1546,14 @@ export class Game {
     if (this.specialT > 0) { c.fillStyle = "#200"; c.fillRect(sx + 28, 5, 40, 5); c.fillStyle = "#ffcf60"; c.fillRect(sx + 28, 5, 40 * (this.specialT / SPECIAL_FRAMES), 5); }
     else for (let i = 0; i < this.special; i++) { c.fillStyle = "#ffcf60"; c.beginPath(); c.arc(sx + 32 + i * 9, 7, 3, 0, 7); c.fill(); }
     this.text(c, `HOMING ${this.secondary}`, 8, H - 17, 6, "#8aefeb");
+    this.drawHeat(c, blink);
+    if (this.critical() && Math.floor(performance.now() / 250) % 2 === 0) this.text(c, "! CRITICAL DAMAGE !", 8, H - 27, 6, "#ff3d3d");
+    this.drawBossBanners(c);
     // Gradius power bar
     const bw = 54, bx = W / 2 - (bw * SLOTS.length) / 2, by = H - 12;
     SLOTS.forEach((s, i) => {
       const x = bx + i * bw, sel = i === this.cursor;
-      const owned = (s === "SPEED" && this.speed >= 5) || (s === "MISSILE" && this.missile) || (s === "DOUBLE" && this.weapon === "double") || (s === "LASER" && this.weapon === "laser") || (s === "CANNON" && this.weapon === "cannon") || (s === "OPTION" && this.options >= 4) || (s === "?" && this.shield > 0);
+      const owned = (s === "SPEED" && this.speed >= 5) || (s === "MISSILE" && this.missile) || (s === "DOUBLE" && this.weapon === "double") || (s === "LASER" && this.weapon === "laser") || (s === "CANNON" && this.weapon === "cannon") || (s === "TURRET" && this.turretTop && this.turretBottom) || (s === "?" && this.shield > 0);
       c.fillStyle = sel ? (blink ? "#c02020" : "#ff4a2a") : "#1a1410"; c.fillRect(x + 1, by, bw - 2, 10);
       c.strokeStyle = "#c8a040"; c.strokeRect(x + 1.5, by + 0.5, bw - 3, 9);
       if (!owned || sel) this.text(c, s, x + bw / 2, by + 8, 6, sel ? "#fff" : "#e0d0a0", "center");

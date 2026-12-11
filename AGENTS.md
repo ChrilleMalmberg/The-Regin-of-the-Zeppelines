@@ -46,3 +46,7 @@ use the editor.
 - Ship movement eases velocity toward input (MOVE_EASE in engine.ts) for a slight softness; keep it high so arcade control stays tight.
 - The game boots into a skippable "opening" state (OPENING_LEN frames) before the title; the title plays the instrumental FM march (TITLE_VOCALS=false in audio.ts disables the sung PCM anthem).
 - Power bar order is SPEED, MISSILE, DOUBLE, LASER, CANNON, OPTION, ? (SLOTS in engine.ts); laser = fast/weak piercing, cannon = slow/heavy; ground missiles lightly home on nearby enemies so the upgrade is visible on every stage.
+
+- v3.0 rules (turrets, cannon heat, critical state, boss phase timeline) are pure data/functions in config.ts, tested in src/test/game-v30.test.ts. The engine only runs the boss timeline frame by frame (no setTimeout), so pausing freezes it.
+- Music fades go through GameAudio's songBus; the stage-clear jingle bypasses it on the music bus. The boss theme is SCORES[7] (BOSS_SONG).
+- New voice clips (turret, kurwa, enemydown) were made with Piper TTS (en_GB alan, en_US ryan, de_DE thorsten_emotional, pl_PL darkman) plus an ffmpeg radio chain, 16 kHz mono like the others.

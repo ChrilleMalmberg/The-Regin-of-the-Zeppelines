@@ -58,6 +58,8 @@ export const SCORES = [
   { name: "Title — Wings of the Zeppelines", bpm: 114, roots: [40, 36, 43, 38, 40, 36, 38, 35], melody: [71, 76, 79, 78, 76, 74, 71, 74, 76, 72, 79, 83, 81, 79, 78, 75] },
   { name: "Warszawa — Last Stand", bpm: 192, roots: [37, 37, 38, 37, 34, 33, 38, 36], melody: [61, 64, 68, 73, 72, 68, 67, 64, 61, 62, 65, 68, 73, 76, 74, 72] },
   { name: "Hiroshima — Wings Ablaze", bpm: 168, roots: [40, 36, 43, 38, 40, 36, 38, 35], melody: [71, 76, 79, 78, 76, 74, 71, 74, 76, 72, 79, 83, 81, 79, 78, 75] },
+  // v3.0: dedicated boss battle theme, harmonic-minor shred over a 16th-note bass engine.
+  { name: "Boss — Iron Colossus", bpm: 184, roots: [40, 41, 40, 38, 40, 41, 43, 39], melody: [64, 63, 64, 67, 71, 70, 71, 74, 76, 75, 72, 71, 68, 71, 67, 63] },
 ] as const;
 export type ScoreEvent = { instrument: Instrument | "kick" | "snare" | "hat" | "tom" | "clap"; note: number; duration: number; volume: number; pan: number; delay: number };
 export function scoreStep(songIndex: number, step: number, boss = false): ScoreEvent[] {
@@ -69,6 +71,7 @@ export function scoreStep(songIndex: number, step: number, boss = false): ScoreE
   const section = Math.floor(step / 128) % 4;
   const events: ScoreEvent[] = [];
   const add = (instrument: ScoreEvent["instrument"], note: number, duration: number, volume: number, pan = 0, delay = 0) => events.push({ instrument, note, duration, volume, pan, delay });
+  if (songIndex === 7) return bossStep(song, step, dt, bar, pos, section, add, events);
   if (songIndex === 4 || songIndex === 6) return titleStep(song, step, dt, root - (boss ? 1 : 0), bar, pos, section, add, events);
   const finale = songIndex === 5; // Warsaw: pompous, dark, relentless
   const gallop = boss || finale || songIndex === 2 || section === 2;
@@ -126,5 +129,43 @@ function titleStep(song: (typeof SCORES)[number], step: number, dt: number, root
   if (pos === 4 || pos === 12) { add("snare", 0, 0.3, 0.44); add("clap", 0, 0.2, 0.1); }
   if (pos % 2 === 0) add("hat", 0, 0.05, pos % 4 === 0 ? 0.09 : 0.06, -0.25);
   if (bar === 7 && pos >= 10) { add("tom", 0, 0.17, 0.3, (pos - 13) * 0.3); if (pos % 2 === 1) add("snare", 0, 0.1, 0.2); }
+  return events;
+}
+
+// Original boss theme: relentless 16th bass, syncopated power-chord stabs, harmonic-minor lead with octave doubling,
+// double-kick drive and a tension intro of tom rolls before the full band drops in.
+function bossStep(song: (typeof SCORES)[number], step: number, dt: number, bar: number, pos: number, section: number, add: (i: ScoreEvent["instrument"], n: number, d: number, v: number, pan?: number, delay?: number) => void, events: ScoreEvent[]) {
+  const root = song.roots[bar] ?? 40;
+  if (step < 32) { // two-bar tension intro
+    if (pos % 4 === 0) { add("guitar", root, dt * 3.5, 0.15, -0.6); add("guitar", root + 6, dt * 3.5, 0.09, 0.6, 0.01); add("bass", root - 12, dt * 3.6, 0.24); add("kick", 0, 0.22, 0.5); }
+    if (step >= 16) { add("tom", 0, 0.12, 0.16 + (step - 16) * 0.012, step % 2 ? 0.4 : -0.4); if (step % 2) add("snare", 0, 0.08, 0.16); }
+    return events;
+  }
+  // bass engine: root, root, octave, root with a chromatic grind on the last beat
+  const bassLine = [0, 0, 12, 0, 0, 0, 12, 1, 0, 0, 12, 0, 3, 0, 1, 0];
+  add("bass", root - 12 + (bassLine[pos] ?? 0), dt * 0.85, pos % 4 === 0 ? 0.26 : 0.19);
+  // stabs on 1, the "a" of 1, the & of 2, beat 3 and the "e" of 4
+  if ([0, 3, 6, 8, 13].includes(pos)) {
+    add("guitar", root, dt * (pos === 0 || pos === 8 ? 2 : 1.2), 0.16, -0.65);
+    add("guitar", root + 7, dt * 1.2, 0.11, 0.65, 0.008);
+    if (pos === 0) add("guitar", root + 12, dt * 2, 0.07, 0.3, 0.016);
+  } else if (pos % 2 === 1) add("guitar", root, dt * 0.45, 0.06, -0.65);
+  // lead riff: 8ths in sections 1 and 3, held cries in section 2, octave double for the climax
+  const idx = (bar * 2 + Math.floor(pos / 8)) % 16;
+  const phrase = song.melody[(idx + Math.floor(pos / 2)) % 16] ?? 64;
+  if (section === 0 && pos % 8 === 0) add("lead", (song.melody[idx] ?? 64) + 12, dt * 7, 0.12, 0.12);
+  if ((section === 1 || section === 3) && pos % 2 === 0) {
+    add("lead", phrase + 12, dt * 1.6, 0.11, 0.15);
+    if (section === 3) add("lead", phrase + 24, dt * 1.4, 0.045, -0.2, 0.01);
+  }
+  if (section === 2) {
+    if (pos % 8 === 0) { add("lead", phrase + 12, dt * 7.5, 0.13, 0.1); add("lead", phrase + 5, dt * 7, 0.05, -0.3, 0.012); }
+    if (pos % 2 === 1) add("bell", root + 24 + ([0, 3, 7, 11][Math.floor(pos / 2) % 4] ?? 0), dt * 1.2, 0.04, pos % 4 === 1 ? -0.5 : 0.5);
+  }
+  // drums: double kick 16ths from section 1, gated snare on 2 and 4, fills every eighth bar
+  if (pos % 4 === 0 || (section >= 1 && pos % 2 === 0) || (section === 3 && pos % 2 === 1)) add("kick", 0, 0.16, pos % 4 === 0 ? 0.5 : 0.32);
+  if (pos === 4 || pos === 12) { add("snare", 0, 0.26, 0.44); add("clap", 0, 0.18, 0.12); }
+  if (pos % 2 === 0) add("hat", 0, pos === 0 ? 0.22 : 0.045, pos === 0 ? 0.12 : 0.07, 0.25);
+  if (bar === 7 && pos >= 8) { add("tom", 0, 0.14, 0.3, (pos - 12) * 0.25); if (pos % 2) add("snare", 0, 0.1, 0.22); }
   return events;
 }

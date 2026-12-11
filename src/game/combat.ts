@@ -7,12 +7,12 @@ export const HOMING_BLAST_RADIUS = 58;
 export const MINIBOSS_AT = STAGE_LENGTH / 2;
 export const capsuleDrop = (marked: boolean, roll: number) => roll < (marked ? 0.26 : 0.013);
 
-export const DIRECT_UPGRADES = ["speed", "missile", "double", "cannon", "option", "shield"] as const;
+export const DIRECT_UPGRADES = ["speed", "missile", "double", "cannon", "turret", "shield"] as const;
 export type DirectUpgrade = typeof DIRECT_UPGRADES[number];
 export type DropKind = "capsule" | "blue" | DirectUpgrade | "life" | "secondary" | "random";
 const DROP_TABLE: readonly [DropKind, number][] = [
   ["capsule", 0.42], ["blue", 0.04], ["speed", 0.06], ["missile", 0.06],
-  ["double", 0.06], ["cannon", 0.06], ["option", 0.06], ["shield", 0.05],
+  ["double", 0.06], ["cannon", 0.06], ["turret", 0.06], ["shield", 0.05],
   ["life", 0.05], ["secondary", 0.08], ["random", 0.06],
 ];
 export function dropKind(roll: number): DropKind {

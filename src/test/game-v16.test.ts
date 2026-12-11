@@ -15,8 +15,8 @@ describe("v1.6 combat rules", () => {
   });
   it("drops every direct power plus extra life, missile refill and random upgrade", () => {
     const samples = [0.2, 0.43, 0.47, 0.53, 0.59, 0.65, 0.71, 0.78, 0.83, 0.9, 0.97];
-    expect(samples.map(dropKind)).toEqual(["capsule", "blue", "speed", "missile", "double", "cannon", "option", "shield", "life", "secondary", "random"]);
-    expect(DIRECT_UPGRADES).toEqual(["speed", "missile", "double", "cannon", "option", "shield"]);
+    expect(samples.map(dropKind)).toEqual(["capsule", "blue", "speed", "missile", "double", "cannon", "turret", "shield", "life", "secondary", "random"]);
+    expect(DIRECT_UPGRADES).toEqual(["speed", "missile", "double", "cannon", "turret", "shield"]);
   });
   it("makes homing warheads larger in damage and blast radius", () => {
     expect(HOMING_DAMAGE).toBe(140); expect(HOMING_SPLASH_DAMAGE).toBe(60); expect(HOMING_BLAST_RADIUS).toBe(58);
@@ -33,7 +33,7 @@ describe("v1.6 combat rules", () => {
     expect(Math.max(...renderImpact(HOMING_EXPLOSION).map(Math.abs))).toBeLessThan(1);
   });
   it("provides national pilot voices plus the German-only zeppelin overhaul", () => {
-    expect(PILOT_SHIPS).toEqual(["uk", "us", "de"]); expect(PILOT_LINES).toHaveLength(37);
+    expect(PILOT_SHIPS).toEqual(["uk", "us", "de"]); expect(PILOT_LINES).toHaveLength(40); // v3.0: turret, kurwa, enemydown
     expect(PILOT_LINES.slice(-15, -6)).toEqual(["teufel", "schweinehund", "schwachsinnige", "nein", "fuehrer", "runterholen", "hilfe", "reich", "laugh"]);
     expect(PILOT_ACCENTS).toEqual({ uk: "British", us: "Texas", de: "German" });
     expect(GERMAN_PILOT_LINES.warning).toBe("Achtung! Treffer!");

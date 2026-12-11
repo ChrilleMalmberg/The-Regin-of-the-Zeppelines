@@ -16,6 +16,8 @@ export class GameAudio {
   ctx: AudioContext | null = null;
   master: GainNode | null = null;
   private musicBus: GainNode | null = null;
+  /** v3.0: song fader between the score and the music bus, so fades never touch the player's music level. */
+  private songBus: GainNode | null = null;
   private effectsBus: GainNode | null = null;
   private voiceBus: GainNode | null = null;
   levels = { ...AUDIO_DEFAULTS };
@@ -59,6 +61,7 @@ export class GameAudio {
         }
       } catch { /* damaged settings use defaults */ }
       this.musicBus = c.createGain(); this.musicBus.gain.value = this.levels.music; this.musicBus.connect(master);
+      this.songBus = c.createGain(); this.songBus.gain.value = 1; this.songBus.connect(this.musicBus);
       this.effectsBus = c.createGain(); this.effectsBus.gain.value = this.levels.effects; this.effectsBus.connect(master);
       this.voiceBus = c.createGain(); this.voiceBus.gain.value = this.levels.voice; this.voiceBus.connect(master);
       this.voiceReady = this.loadVoices(c);
@@ -136,8 +139,8 @@ export class GameAudio {
     const t = this.ctx?.currentTime ?? 0; if (t - this.lastEnemyGun < 0.12) return;
     this.lastEnemyGun = t; this.impact("enemy-gun", ENEMY_GUN, t);
   }
-  private playBuffer(buffer: AudioBuffer, time: number, volume: number, pan: number, musical: boolean, duration?: number) {
-    const c = this.ctx, bus = musical ? this.musicBus : this.effectsBus;
+  private playBuffer(buffer: AudioBuffer, time: number, volume: number, pan: number, musical: boolean, duration?: number, jingle = false) {
+    const c = this.ctx, bus = jingle ? this.musicBus : musical ? this.songBus : this.effectsBus;
     if (!c || !bus) return;
     const source = c.createBufferSource(), gain = c.createGain(), stereo = c.createStereoPanner();
     source.buffer = buffer; gain.gain.setValueAtTime(volume, time); stereo.pan.value = pan;
@@ -147,7 +150,7 @@ export class GameAudio {
     source.onended = () => { this.musicSources.delete(source); source.disconnect(); gain.disconnect(); stereo.disconnect(); };
     source.start(time); source.stop(time + Math.min(duration ?? buffer.duration, buffer.duration));
   }
-  voice(instrument: Instrument, frequency: number, duration: number, volume: number, time: number, pan = 0, musical = false) {
+  voice(instrument: Instrument, frequency: number, duration: number, volume: number, time: number, pan = 0, musical = false, jingle = false) {
     const c = this.ctx; if (!c) return;
     const key = `${instrument}:${frequency.toFixed(2)}:${duration.toFixed(3)}`;
     let buffer = this.tones.get(key);
@@ -157,7 +160,7 @@ export class GameAudio {
       if (this.tones.size >= 384) { const oldest = this.tones.keys().next().value; if (oldest) this.tones.delete(oldest); }
       this.tones.set(key, buffer);
     }
-    this.playBuffer(buffer, time, volume, pan, musical);
+    this.playBuffer(buffer, time, volume, pan, musical, undefined, jingle);
   }
   // Compatibility voice for existing enemy/charge cues, now sine FM only.
   fm(freq: number, dur: number, ratio: number, index: number, vol: number, at = 0, slide = 0, _wave: OscillatorType = "sine") {
@@ -241,7 +244,67 @@ export class GameAudio {
     source.start();
   }
   private stopTitle() { if (this.titleSource) { try { this.titleSource.stop(); } catch { /* already ended */ } } this.titleSource = null; }
-  playSong(i: number) { if (this.music === i) return; this.stopSong(); this.music = i; this.step = 0; this.boss = false; this.nextT = (this.ctx?.currentTime ?? 0) + 0.05; }
+  playSong(i: number, fadeIn = 0) {
+    if (this.music === i) return; this.stopSong(); this.music = i; this.step = 0; this.boss = false; this.nextT = (this.ctx?.currentTime ?? 0) + 0.05;
+    const c = this.ctx, g = this.songBus?.gain; if (!c || !g) return;
+    g.cancelScheduledValues(c.currentTime);
+    if (fadeIn > 0) { g.setValueAtTime(0.0001, c.currentTime); g.linearRampToValueAtTime(1, c.currentTime + fadeIn); } else g.setValueAtTime(1, c.currentTime);
+  }
+  /** Fade the current song to silence; the caller stops it once the fade is over. */
+  fadeOutSong(seconds: number) {
+    const c = this.ctx, g = this.songBus?.gain; if (!c || !g) return;
+    g.cancelScheduledValues(c.currentTime); g.setValueAtTime(g.value, c.currentTime); g.linearRampToValueAtTime(0.0001, c.currentTime + seconds);
+  }
+  /** Boss warning: three falling two-tone klaxon blasts over a deep boom, then a rising sweep. */
+  bossWarning() {
+    const c = this.ctx, m = this.effectsBus; if (!c || !m) return;
+    const t = c.currentTime;
+    for (let i = 0; i < 3; i++) {
+      const at = t + i * 0.95, o = c.createOscillator(), o2 = c.createOscillator(), f = c.createBiquadFilter(), g = c.createGain();
+      o.type = "square"; o2.type = "sawtooth"; f.type = "lowpass"; f.frequency.value = 2200;
+      o.frequency.setValueAtTime(466, at); o.frequency.setValueAtTime(349, at + 0.38);
+      o2.frequency.setValueAtTime(233, at); o2.frequency.setValueAtTime(175, at + 0.38);
+      g.gain.setValueAtTime(0.0001, at); g.gain.linearRampToValueAtTime(0.12, at + 0.03); g.gain.setValueAtTime(0.12, at + 0.7); g.gain.exponentialRampToValueAtTime(0.0001, at + 0.82);
+      o.connect(f); o2.connect(f); f.connect(g).connect(m); o.start(at); o2.start(at); o.stop(at + 0.85); o2.stop(at + 0.85);
+      o.onended = () => { o.disconnect(); o2.disconnect(); f.disconnect(); g.disconnect(); };
+      this.fm(55, 0.9, 0.5, 10, 0.32, at, -20); this.burst(0.5, 0.25, 600, "lowpass", at);
+    }
+    this.burst(0.9, 0.18, 300, "bandpass", t + 2.6, 3); this.fm(110, 0.8, 2, 4, 0.12, t + 2.7, 330);
+  }
+  /** Overheat warning buzzer pulse. */
+  heatBuzzer() {
+    const c = this.ctx, m = this.effectsBus; if (!c || !m) return;
+    const t = c.currentTime, o = c.createOscillator(), g = c.createGain();
+    o.type = "square"; o.frequency.setValueAtTime(196, t);
+    g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.06, t + 0.01); g.gain.setValueAtTime(0.06, t + 0.13); g.gain.linearRampToValueAtTime(0.0001, t + 0.16);
+    o.connect(g).connect(m); o.start(t); o.stop(t + 0.17); o.onended = () => { o.disconnect(); g.disconnect(); };
+  }
+  private lastTurret = -1;
+  /** Light, throttled pop for the auto-firing turrets so they never drown out the main gun. */
+  turretGun() { const t = this.ctx?.currentTime ?? 0; if (t - this.lastTurret < 0.14) return; this.lastTurret = t; this.burst(0.035, 0.07, 3200, "bandpass", t, 1.5); this.fm(420, 0.04, 1.5, 4, 0.035, t, -160); }
+  /** Jammed round: dry mechanical click and rattle. */
+  gunClick() { const t = this.ctx?.currentTime ?? 0; this.burst(0.03, 0.3, 5200, "highpass", t, 2); this.fm(2600, 0.04, 3.7, 3, 0.07, t); this.burst(0.05, 0.12, 1800, "bandpass", t + 0.04, 6); }
+  /** Full overheat: metal clang and a long steam hiss. */
+  overheat() { const t = this.ctx?.currentTime ?? 0; this.fm(310, 0.5, 3.53, 7, 0.22, t, -60); this.burst(2.6, 0.32, 7000, "highpass", t + 0.05, 0.6); this.burst(0.4, 0.22, 900, "lowpass", t); }
+  /** Cannon back online after cooling. */
+  cooled() { const t = this.ctx?.currentTime ?? 0; this.burst(0.05, 0.3, 1400, "bandpass", t, 4); this.voice("bell", N(31), 0.08, 0.2, t + 0.06); this.voice("bell", N(36), 0.12, 0.18, t + 0.13); }
+  /** Stage clear fanfare, original: triplet pickup into a held major chord with drum roll and sparkle. */
+  jingle() {
+    const c = this.ctx; if (!c) return;
+    const t = c.currentTime + 0.05, b = 0.16, J = (inst: Instrument, semi: number, at: number, dur: number, vol: number, pan = 0) => this.voice(inst, N(semi), dur, vol, t + at, pan, false, true);
+    const drum = (name: Drum, at: number, vol: number, dur = 0.25) => { const d = this.drums.get(name); if (d) this.playBuffer(d, t + at, vol, 0, false, dur, true); };
+    [7, 12, 16].forEach((s, i) => { J("lead", s, i * b, b * 0.9, 0.15, 0.1); drum("tom", i * b, 0.25, 0.14); });
+    J("lead", 19, 3 * b, b * 2, 0.16, 0.1); J("lead", 17, 5 * b, b, 0.14, 0.1); J("lead", 19, 6 * b, b, 0.14, 0.1);
+    J("lead", 24, 7 * b, b * 9, 0.17, 0.1); J("lead", 12, 7 * b, b * 9, 0.05, -0.3);
+    for (const [chord, at, len] of [[[0, 7, 12], 0, 3], [[5, 12, 17], 3, 2], [[7, 14, 19], 5, 2], [[12, 19, 24], 7, 9]] as const) {
+      chord.forEach((s, i) => J("guitar", s - 12, at * b + i * 0.008, len * b * 0.95, i === 0 ? 0.15 : 0.1, i % 2 ? 0.6 : -0.6));
+      J("bass", chord[0] - 24, at * b, len * b * 0.9, 0.24);
+      drum("kick", at * b, 0.5);
+    }
+    [0, 4, 7, 12, 16, 19, 24].forEach((s, i) => J("bell", s + 24, 7 * b + i * 0.07, 0.25, 0.06, i % 2 ? 0.5 : -0.5));
+    for (let i = 0; i < 6; i++) drum("snare", 5 * b + i * (b / 3), 0.2 + i * 0.03, 0.1);
+    drum("snare", 7 * b, 0.44, 0.4); drum("clap", 7 * b, 0.2); drum("hat", 7 * b, 0.16, 0.6);
+  }
   private clearMusic() { for (const source of this.musicSources) { try { source.stop(); } catch { /* already ended */ } } this.musicSources.clear(); }
   stopSong() { this.music = -1; this.clearMusic(); this.stopTitle(); }
   tick(paused = false, boss = false) {

@@ -5,6 +5,8 @@ export const CORE_PILOT_LINES = [
   "warning", "pickup", "missile", "down", "speed", "double", "cannon", "option", "shield",
   "yeah", "alright", "fuck", "holy", "locked", "bigdown", "goddamn", "cowdung", "noway",
   "yesway", "yeehaa", "ohno", "fuckyeah",
+  // v3.0 Claude Edition: turret pickup, critical-damage shout, boss kill call
+  "turret", "kurwa", "enemydown",
 ] as const;
 export const GERMAN_EXTRA_LINES = [
   "teufel", "schweinehund", "schwachsinnige", "nein", "fuehrer", "runterholen", "hilfe", "reich", "laugh",
@@ -60,4 +62,7 @@ export const GERMAN_PILOT_LINES: Record<PilotLine, string> = {
   punkte: "Punkte! Volltreffer!",
   tod: "Tod! Tod allen Feinden!",
   toeten: "Töten! Töten!",
+  turret: "Geschützturm!",
+  kurwa: "Kurwa!",
+  enemydown: "Enemy down!",
 };

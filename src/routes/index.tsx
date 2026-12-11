@@ -6,9 +6,9 @@ import { Game, W, H } from "../game/engine";
 export const Route = createFileRoute("/")({
   head: () => ({
     meta: [
-      { title: "The Reign of the Zeppelines — v2.1" },
+      { title: "The Reign of the Zeppelines — v3.0 Claude Edition" },
       { name: "description", content: "A 16-bit WW2 arcade shooter with four campaigns, pilot radio chatter, destructible fortifications and homing missiles." },
-      { property: "og:title", content: "The Reign of the Zeppelines — v2.1" },
+      { property: "og:title", content: "The Reign of the Zeppelines — v3.0 Claude Edition" },
       { property: "og:description", content: "Take Britain, America or Germany into four dieselpunk battles with minibosses and pilot radio chatter." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },

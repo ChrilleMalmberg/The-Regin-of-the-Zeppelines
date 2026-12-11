@@ -15,7 +15,7 @@ const run = (frames: number, firing: boolean, start = { heat: 0, cooldown: 0 }) 
 };
 
 describe("v3.0 Claude Edition", () => {
-  it("is version 3.0 Claude Edition", () => { expect(GAME_VERSION).toBe("3.0"); expect(EDITION).toBe("CLAUDE EDITION"); });
+  it("is a v3.x Claude Edition", () => { expect(GAME_VERSION).toMatch(/^3\.\d+$/); expect(EDITION).toBe("CLAUDE EDITION"); });
 
   it("replaces options with at most one top and one bottom turret", () => {
     expect(DIRECT_UPGRADES).toContain("turret");
@@ -33,7 +33,7 @@ describe("v3.0 Claude Edition", () => {
   it("turret shells do exactly 75% of a main shell and never out-damage the cannon", () => {
     expect(TURRET_DAMAGE_RATIO).toBe(0.75);
     expect(turretDamage(100)).toBe(75);
-    for (const ship of SHIPS) for (const w of ["shot", "double", "cannon"] as Weapon[]) {
+    for (const ship of SHIPS) for (const w of ["shot", "cannon"] as Weapon[]) {
       const main = mainShot(w, ship.dmg, ship.rate), turret = turretShot(w, ship.dmg, ship.rate);
       expect(turret.dmg).toBeCloseTo(main.dmg * 0.75);
       expect(turret.dmg / turret.cooldown).toBeLessThan(main.dmg / main.cooldown);

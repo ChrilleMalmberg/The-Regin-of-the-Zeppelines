@@ -28,12 +28,12 @@ export const BOSS_HP = [480, 640, 760, 960, 1150, 1300] as const; // double the 
 export const bossHealth = (stage: number, difficulty: Diff) => (BOSS_HP[stage] ?? 600) * difficulty.enemyHp;
 
 export const STAGES = [
-  { name: "LONDON BLITZ", sub: "SEPTEMBER 1940", boss: "BLITZ ZEPPELIN" },
-  { name: "NORWAY FJORDS", sub: "APRIL 1941", boss: "IRONCLAD CRUISER" },
-  { name: "PARIS OCCUPIED", sub: "JUNE 1943", boss: "AERIAL SUPER-FORTRESS" },
-  { name: "FESTUNG BERLIN", sub: "APRIL 1945", boss: "IRON KAISER LEVIATHAN" },
-  { name: "WARSZAWA RESCUE", sub: "AUGUST 1944", boss: "STAHLADLER DREADNOUGHT" },
-  { name: "HIROSHIMA BAY", sub: "AUGUST 1945  FINAL STAGE", boss: "RAIJIN SKY FORTRESS" },
+  { name: "LONDON BLITZ", sub: "SEPTEMBER 1940", boss: "BLITZ ZEPPELIN", location: "LONDON, ENGLAND" },
+  { name: "NORWAY FJORDS", sub: "APRIL 1941", boss: "IRONCLAD CRUISER", location: "NARVIK, NORWAY" },
+  { name: "PARIS OCCUPIED", sub: "JUNE 1943", boss: "AERIAL SUPER-FORTRESS", location: "PARIS, FRANCE" },
+  { name: "FESTUNG BERLIN", sub: "APRIL 1945", boss: "IRON KAISER LEVIATHAN", location: "BERLIN, GERMANY" },
+  { name: "WARSZAWA RESCUE", sub: "AUGUST 1944", boss: "STAHLADLER DREADNOUGHT", location: "WARSAW, POLAND" },
+  { name: "HIROSHIMA BAY", sub: "AUGUST 1945  FINAL STAGE", boss: "RAIJIN SKY FORTRESS", location: "HIROSHIMA, JAPAN" },
 ] as const;
 
 /** Enemy bullet speed in pixels per frame. Slow by design; scaled by difficulty. */
@@ -44,7 +44,7 @@ export const armourAfterHit = (hp: number, protectedNow: boolean) => (protectedN
 export const stageSong = (stage: number) => (stage === 5 ? 6 : stage >= 4 ? 5 : stage);
 
 // ---------------------------------------------------------------- v3.0 Claude Edition
-export const GAME_VERSION = "3.0";
+export const GAME_VERSION = "3.1";
 export const EDITION = "CLAUDE EDITION";
 
 /** Turrets replace the old trailing options: one on top firing up, one underneath firing down. */
@@ -55,6 +55,11 @@ export const TURRET_DAMAGE_RATIO = 0.75;
 export const turretDamage = (mainShotDamage: number) => mainShotDamage * TURRET_DAMAGE_RATIO;
 /** Next turret to fit: top first, then bottom, then none (maximum two). */
 export const nextTurret = (top: boolean, bottom: boolean): TurretSlot | null => (!top ? "top" : !bottom ? "bottom" : null);
+/** v3.1 turret levels: 1 = top gun, 2 = top + bottom gun, 3 = all three guns at double rate (max). */
+export const TURRET_MAX_LEVEL = 3;
+export const turretLevelUp = (level: number) => Math.min(TURRET_MAX_LEVEL, level + 1);
+/** Forward projectiles per trigger pull: main cannon plus one per fitted turret. */
+export const forwardGuns = (level: number) => 1 + Math.min(MAX_TURRETS, Math.max(0, level));
 /** Where each turret bolts onto each craft, relative to the craft centre (simulation pixels). */
 export const TURRET_MOUNTS: Record<ShipId, Record<TurretSlot, { x: number; y: number }>> = {
   uk: { top: { x: -3, y: -4 }, bottom: { x: -3, y: 4 } },
@@ -123,10 +128,10 @@ export const wavesAllowed = (phase: BossPhase) => phase === "none";
 /** Song index for the dedicated boss battle theme. */
 export const BOSS_SONG = 7;
 
-export type Weapon = "shot" | "double" | "cannon"; // Patch 2: the laser is gone
+export type Weapon = "shot" | "cannon"; // v3.1: DOUBLE is a fire-rate upgrade, not a weapon
 /** One main-cannon shell: damage and frames between shots (matches the engine's firing loop). */
 export function mainShot(weapon: Weapon, shipDmg: number, shipRate: number) {
-  if (weapon === "cannon") return { dmg: shipDmg * 2.4, cooldown: shipRate * 1.3 };
+  if (weapon === "cannon") return { dmg: shipDmg * HEAVY_CANNON_DAMAGE, cooldown: shipRate * HEAVY_CANNON_RATE };
   return { dmg: shipDmg, cooldown: shipRate };
 }
 /** One turret shell: 75% of the main shell at the same cadence, so a turret is always the weaker gun. */
@@ -141,4 +146,56 @@ export const MISSILE_RATE_RATIO = 2;
 export function missileShot(shipDmg: number, shipRate: number) {
   const cannon = mainShot("shot", shipDmg, shipRate);
   return { dmg: cannon.dmg * MISSILE_DAMAGE_RATIO, cooldown: cannon.cooldown * MISSILE_RATE_RATIO };
+}
+
+// ---------------------------------------------------------------- v3.1
+/** Heavy cannon: 3x damage, slower fire, bigger shells. */
+export const HEAVY_CANNON_DAMAGE = 3;
+export const HEAVY_CANNON_RATE = 1.6;
+/** DOUBLE: permanent main-gun fire-rate boost. */
+export const DOUBLE_RATE = 1.5;
+/** Rapid Fire Mode: hold fire to fill the meter, release a full meter for 3 s of double fire rate. */
+export const RAPID_CHARGE = 2 * FPS;
+export const RAPID_TIME = 3 * FPS;
+export const MIN_COOLDOWN = 2;
+export type FireMods = { rateUp: boolean; turretLevel: number; rapid: boolean; fury: boolean };
+export function fireRateMultiplier(m: FireMods) {
+  return (m.rateUp ? DOUBLE_RATE : 1) * (m.turretLevel >= TURRET_MAX_LEVEL ? 2 : 1) * (m.rapid ? 2 : 1) * (m.fury ? 2 : 1);
+}
+/** Frames between trigger shots for the main cannon and its turrets (they fire together). */
+export function fireCooldown(weapon: Weapon, shipDmg: number, shipRate: number, m: FireMods) {
+  return Math.max(MIN_COOLDOWN, mainShot(weapon, shipDmg, shipRate).cooldown / fireRateMultiplier(m));
+}
+/** Rapid fire activates only when a full meter is released. */
+export const rapidReady = (meter: number) => meter >= RAPID_CHARGE;
+
+/** Shield: absorbs the first and second hit, breaks on the third. */
+export const SHIELD_HITS = 3;
+export function shieldHit(strength: number) {
+  const left = Math.max(0, strength - 1);
+  return { strength: left, absorbed: strength > 0, broken: strength > 0 && left === 0 };
+}
+
+/** Camera shake strengths. */
+export const SHAKE = { heavyHit: 3, mediumDeath: 6, largeDeath: 12, bossHit: 4, bossHeavyHit: 9, combo: 5 } as const;
+/** Combo: kills within this many frames of each other chain; 3+ gives arcade feedback. */
+export const COMBO_WINDOW = 45;
+export const COMBO_MIN = 3;
+export const comboBonus = (count: number) => (count >= COMBO_MIN ? count * 100 : 0);
+
+/** Enemy groups that attack from behind, by scroll distance; varies per stage, never near the mid-boss. */
+export function rearAttackPoints(stage: number) {
+  const shift = (stage * 173) % 400;
+  return [1500 + shift, 3000 + shift / 2, 5200 + shift, 6600 + shift / 3].filter(d => d < 7300);
+}
+export const REAR_WARNING = 90;
+
+/** Mission intro length and launch style per stage and craft. */
+export const INTRO_LEN = 540; // 9 s
+export type LaunchStyle = "runway" | "carrier" | "hangar" | "formation";
+/** Land stages launch from a runway (zeppelin: hangar), sea stages from a carrier, deep raids depart in formation. */
+export function launchStyle(stage: number, ship: ShipId): LaunchStyle {
+  if (stage === 3 || stage === 4) return "formation"; // Berlin and Warsaw: long-range formation departure
+  if (ship === "de") return stage === 0 || stage === 2 ? "hangar" : "formation";
+  return stage === 1 || stage === 5 ? "carrier" : "runway";
 }

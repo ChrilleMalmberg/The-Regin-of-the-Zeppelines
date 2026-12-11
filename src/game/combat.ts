@@ -49,3 +49,9 @@ export function overlapsObstacle(x: number, y: number, r: number, o: Obstacle) {
   return x + r > o.x + inset && x - r < o.x + o.w - inset;
 }
 export const AUDIO_DEFAULTS = { music: 1, effects: 0.65, voice: 0.9 };
+/** v3.1 impact sound class from enemy kind and size. */
+export type ImpactSize = "small" | "medium" | "large" | "boss";
+export function impactSize(kind: string, r: number): ImpactSize {
+  if (kind === "boss" || kind === "miniboss") return "boss";
+  return r >= 26 ? "large" : r >= 13 ? "medium" : "small";
+}

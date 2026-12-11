@@ -45,7 +45,8 @@ use the editor.
 - Stage music is chosen through stageSong() in config.ts (title song keeps slot 4, Warsaw is slot 5, Hiroshima slot 6 is a faster arrangement of the title song), so adding stages never shifts the title track.
 - Ship movement eases velocity toward input (MOVE_EASE in engine.ts) for a slight softness; keep it high so arcade control stays tight.
 - The game boots into a skippable "opening" state (OPENING_LEN frames) before the title; the title plays the instrumental FM march (TITLE_VOCALS=false in audio.ts disables the sung PCM anthem).
-- Power bar order is SPEED, DOUBLE, MISSILE, CANNON, TURRET, ? (SLOTS in engine.ts). The laser and auto ground missiles were removed in v3.0; MISSILE refills the 50-round homing rack, cannon = slow/heavy.
+- Power bar order is SPEED, MISSILE, DOUBLE, CANNON, TURRET, SHIELD (SLOTS in engine.ts). MISSILE unlocks/refills the 50-round homing rack (lost on death with the other powers), DOUBLE is a permanent fire-rate boost, CANNON fires 3x heavy shells, TURRET has 3 levels (top gun, bottom gun, double rate), SHIELD takes 3 hits.
+- v3.1 rules (fireCooldown/fireRateMultiplier, rapid fire, shieldHit, SHAKE, combos, rearAttackPoints, launchStyle, INTRO_LEN) live in config.ts with tests in src/test/game-v31.test.ts; impactSize is in combat.ts. Mission intros run in the "intro" state via updateIntro/drawLaunch/drawIntroOverlay in engine.ts.
 
 - v3.0 rules (turrets, cannon heat, critical state, boss phase timeline) are pure data/functions in config.ts, tested in src/test/game-v30.test.ts. The engine only runs the boss timeline frame by frame (no setTimeout), so pausing freezes it.
 - Music fades go through GameAudio's songBus; the stage-clear jingle bypasses it on the music bus. The boss theme is SCORES[7] (BOSS_SONG).

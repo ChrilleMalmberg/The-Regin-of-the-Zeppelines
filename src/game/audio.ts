@@ -205,6 +205,42 @@ export class GameAudio {
   }
   /** Missile hit: punchier than a cannon hit, lighter than the old warhead. */
   missileHit(boss: boolean) { const t = this.ctx?.currentTime ?? 0; this.burst(boss ? 0.32 : 0.24, 0.3, 1600, "lowpass", t); this.fm(boss ? 120 : 160, 0.25, 0.5, 9, 0.18, t, -70); }
+  private lastImpact: Record<string, number> = {};
+  /** v3.1: layered on top of the existing hit sound so enemy size is felt. Throttled per size class. */
+  sizeImpact(size: "small" | "medium" | "large" | "boss", heavy = false) {
+    const t = this.ctx?.currentTime ?? 0, gap = size === "small" ? 0.05 : size === "medium" ? 0.07 : 0.09;
+    if (t - (this.lastImpact[size] ?? -1) < gap) return; this.lastImpact[size] = t;
+    const k = heavy ? 1.35 : 1;
+    if (size === "small") { this.burst(0.03, 0.06 * k, 4200, "highpass", t, 2); this.fm(1300, 0.03, 2.1, 2, 0.03 * k, t); }
+    else if (size === "medium") { this.burst(0.06, 0.12 * k, 1900, "bandpass", t, 2.5); this.fm(520, 0.07, 1.4, 4, 0.07 * k, t, -120); }
+    else if (size === "large") { this.fm(260, 0.16, 3.51, 6, 0.11 * k, t, -60); this.fm(780, 0.09, 2.76, 4, 0.05 * k, t); this.burst(0.09, 0.13 * k, 1200, "bandpass", t, 4); }
+    else { this.fm(72, 0.26, 0.5, 9, 0.2 * k, t, -22); this.fm(190, 0.18, 3.53, 5, 0.09 * k, t, -40); this.burst(0.16, 0.2 * k, 700, "lowpass", t); this.burst(0.05, 0.09 * k, 3000, "bandpass", t + 0.01, 3); }
+  }
+  /** Rapid Fire Mode on: rising turbine whine with a bright ping. */
+  rapidOn() { const t = this.ctx?.currentTime ?? 0; this.fm(300, 0.45, 2, 3, 0.1, t, 900); this.burst(0.35, 0.12, 5000, "highpass", t, 0.8); this.voice("bell", N(36), 0.2, 0.16, t + 0.05); this.voice("bell", N(43), 0.25, 0.14, t + 0.13); }
+  /** Rapid meter full: short double tick so the player knows to release. */
+  rapidReady() { const t = this.ctx?.currentTime ?? 0; this.voice("bell", N(31), 0.06, 0.12, t); this.voice("bell", N(38), 0.08, 0.12, t + 0.07); }
+  /** Shield absorbs a hit / shatters on the third. */
+  shieldHit() { const t = this.ctx?.currentTime ?? 0; this.fm(620, 0.24, 1.5, 4, 0.15, t, -260); this.burst(0.12, 0.1, 3800, "bandpass", t, 3); }
+  shieldBreak() { const t = this.ctx?.currentTime ?? 0; this.burst(0.5, 0.3, 6200, "highpass", t, 1); this.fm(900, 0.5, 2.7, 6, 0.16, t, -700); for (let i = 0; i < 4; i++) this.fm(2400 + i * 520, 0.08, 3.2, 3, 0.05, t + 0.04 + i * 0.05); }
+  /** Combo chime, pitch rising with the chain. */
+  combo(n: number) { const t = this.ctx?.currentTime ?? 0, base = Math.min(12, n - 3) ; this.voice("bell", N(31 + base), 0.1, 0.14, t); this.voice("bell", N(38 + base), 0.16, 0.12, t + 0.06); }
+  /** Rear attack warning: quick alternating alarm. */
+  rearWarning() {
+    const c = this.ctx, m = this.effectsBus; if (!c || !m) return;
+    const t = c.currentTime;
+    for (let i = 0; i < 4; i++) {
+      const o = c.createOscillator(), g = c.createGain(), at = t + i * 0.16;
+      o.type = "square"; o.frequency.setValueAtTime(i % 2 ? 660 : 880, at);
+      g.gain.setValueAtTime(0.0001, at); g.gain.linearRampToValueAtTime(0.06, at + 0.01); g.gain.setValueAtTime(0.06, at + 0.11); g.gain.linearRampToValueAtTime(0.0001, at + 0.13);
+      o.connect(g).connect(m); o.start(at); o.stop(at + 0.14); o.onended = () => { o.disconnect(); g.disconnect(); };
+    }
+  }
+  /** Mission intro sounds: engine run-up, catapult launch, hangar klaxon, teletype tick. */
+  engineRunUp() { const t = this.ctx?.currentTime ?? 0; this.fm(55, 2.6, 2, 3, 0.1, t, 160); this.burst(2.6, 0.08, 900, "lowpass", t, 0.6); }
+  catapult() { const t = this.ctx?.currentTime ?? 0; this.burst(0.9, 0.3, 2600, "bandpass", t, 0.7); this.fm(90, 0.7, 1.5, 6, 0.18, t, 260); this.burst(1.4, 0.16, 7000, "highpass", t + 0.1, 0.5); }
+  hangarHorn() { const t = this.ctx?.currentTime ?? 0; this.fm(98, 1.2, 1, 2, 0.12, t); this.fm(147, 1.2, 1, 2, 0.06, t); }
+  teletype() { const t = this.ctx?.currentTime ?? 0; this.burst(0.012, 0.05, 5200, "bandpass", t, 6); }
   /** Heavy war-machine explosion: sub-bass thump with a long low rumble. */
   heavyBoom() {
     const t = this.ctx?.currentTime ?? 0;
@@ -265,7 +301,6 @@ export class GameAudio {
   capsule() { const t = this.ctx?.currentTime ?? 0; this.voice("bell", N(24), 0.09, 0.32, t); this.voice("bell", N(31), 0.15, 0.27, t + 0.065); this.say("pickup", true, 0.1); }
   power() { const t = this.ctx?.currentTime ?? 0; [12, 16, 19, 24, 31].forEach((s, i) => this.voice("lead", N(s), 0.14, 0.17, t + i * 0.045, i % 2 ? 0.3 : -0.3)); }
   menu() { this.voice("bell", N(28), 0.045, 0.14, this.ctx?.currentTime ?? 0); }
-  charge() { this.fm(220, 0.5, 0.5, 9, 0.3, 0, -160); this.burst(0.4, 0.35, 1500); }
   armour() { this.fm(540, 0.22, 1.41, 8, 0.25, 0, -370); this.burst(0.15, 0.28, 3800, "bandpass"); }
   die() { this.boom(true); this.fm(680, 1.2, 1.41, 12, 0.24, 0, -640); }
   siren() { const t = this.ctx?.currentTime ?? 0; for (let i = 0; i < 4; i++) this.fm(i % 2 ? 660 : 330, 0.28, 1, 2.5, 0.11, t + i * 0.3, i % 2 ? -240 : 240); }

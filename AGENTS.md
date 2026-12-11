@@ -45,9 +45,12 @@ use the editor.
 - Stage music is chosen through stageSong() in config.ts (title song keeps slot 4, Warsaw is slot 5, Hiroshima slot 6 is a faster arrangement of the title song), so adding stages never shifts the title track.
 - Ship movement eases velocity toward input (MOVE_EASE in engine.ts) for a slight softness; keep it high so arcade control stays tight.
 - The game boots into a skippable "opening" state (OPENING_LEN frames) before the title; the title plays the instrumental FM march (TITLE_VOCALS=false in audio.ts disables the sung PCM anthem).
-- Power bar order is SPEED, MISSILE, DOUBLE, LASER, CANNON, OPTION, ? (SLOTS in engine.ts); laser = fast/weak piercing, cannon = slow/heavy; ground missiles lightly home on nearby enemies so the upgrade is visible on every stage.
+- Power bar order is SPEED, DOUBLE, MISSILE, CANNON, TURRET, ? (SLOTS in engine.ts). The laser and auto ground missiles were removed in v3.0; MISSILE refills the 50-round homing rack, cannon = slow/heavy.
 
 - v3.0 rules (turrets, cannon heat, critical state, boss phase timeline) are pure data/functions in config.ts, tested in src/test/game-v30.test.ts. The engine only runs the boss timeline frame by frame (no setTimeout), so pausing freezes it.
 - Music fades go through GameAudio's songBus; the stage-clear jingle bypasses it on the music bus. The boss theme is SCORES[7] (BOSS_SONG).
 - New voice clips (turret, kurwa, enemydown) were made with Piper TTS (en_GB alan, en_US ryan, de_DE thorsten_emotional, pl_PL darkman) plus an ffmpeg radio chain, 16 kHz mono like the others.
 - Patch 2: missiles are one system (bullet kind "homing", MISSILE_MAX in combat.ts, missileShot in config.ts), fired only by the "secondary" input. Boss death is death1 (slow motion via deathTimeScale) -> death2 -> death3; boss damage visuals key off bossDamageLevel and fixed hull spots (hullPoint/HULL_SPOTS) in engine.ts.
+
+## Versioning
+- v3.0 is the baseline. Every update after it is the next minor version: v3.1, v3.2, ... Bump GAME_VERSION in src/game/config.ts, the page title in src/routes/index.tsx and electron/package.json, add a line to roadmap.md and the README changelog, then tag the commit (v3.x) and publish a GitHub release with the Windows zip.
